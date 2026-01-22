@@ -1,0 +1,14 @@
+[masters]
+master-node ansible_host=${master_public_ip} ansible_user=ubuntu ansible_ssh_private_key_file=${key_path}
+
+[workers]
+%{ for index, ip in worker_private_ips ~}
+worker-node-${index + 1} ansible_host=${ip} ansible_user=ubuntu ansible_ssh_private_key_file=${key_path}
+%{ endfor ~}
+
+[all:vars]
+ansible_python_interpreter=/usr/bin/python3
+ansible_ssh_common_args='-o StrictHostKeyChecking=no'
+
+[workers:vars]
+ansible_ssh_common_args='-o StrictHostKeyChecking=no -o ProxyCommand="ssh -W %h:%p -q ubuntu@${master_public_ip} -i ${key_path}"'
