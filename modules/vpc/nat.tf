@@ -1,29 +1,29 @@
-# resource "aws_eip" "nat_eip" {
-#   count  = var.enable_nat_gateway ? length(var.public_subnets) : 0
-#   domain = "vpc"
-#   tags = merge(
-#     var.tags,
-#     tomap({
-#       "Name" = format("%s-nat-%s-eip", var.service_name, element(var.availability_zones, count.index).name_suffix)
-#     })
-#   )
-# }
+resource "aws_eip" "nat_eip" {
+  for_each = var.enable_nat_gateway ? toset(var.public_subnets) : []
+  domain   = "vpc"
+  tags = merge(
+    var.tags,
+    tomap({
+      "Name" = format("%s-nat-eip", var.service_name)
+    })
+  )
+}
 
-# resource "aws_nat_gateway" "nat" {
-#   count = var.enable_nat_gateway ? length(var.public_subnets) : 0
+resource "aws_nat_gateway" "nat" {
+  for_each = var.enable_nat_gateway ? toset(var.public_subnets) : []
 
-#   allocation_id = aws_eip.nat_eip[count.index].id
-#   subnet_id     = aws_subnet.public[count.index].id
+  allocation_id = aws_eip.nat_eip[each.key].id
+  subnet_id     = aws_subnet.public[each.key].id
 
 
-#   tags = merge(
-#     var.tags,
-#     tomap({
-#       "Name" = format("%s-nat-gateway-%s", var.service_name, element(var.availability_zones, count.index).name_suffix)
-#     })
-#   )
-#   depends_on = [aws_eip.nat_eip]
-# }
+  tags = merge(
+    var.tags,
+    tomap({
+      "Name" = format("%s-nat-gateway", var.service_name)
+    })
+  )
+  depends_on = [aws_eip.nat_eip]
+}
 
 
 

@@ -8,8 +8,9 @@ module "main_vpc" {
     for az in data.aws_availability_zone.azs : az.name
   ]
   subnet_network_bit = 8
-  public_subnets     = [0, 1]
-  private_subnets    = [2, 3]
+  # public subnet 0 사용 x
+  public_subnets  = [1, 2, 3]
+  private_subnets = [10, 20, 30]
 
   enable_nat_gateway = true
   tags               = local.common_tags

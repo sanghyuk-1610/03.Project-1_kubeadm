@@ -23,31 +23,11 @@ variable "private_subnets" {
   type = list(number)
 }
 
-# variable "vpc_cidr" {
+variable "subnet_network_bit" {
+  type = number
+}
 
-# }
-
-# variable "tags" {
-#   default = {}
-# }
-
-# variable "public_subnets" {
-
-# }
-
-# variable "availability_zones" {
-
-# }
-
-# variable "private_subnets" {
-
-# }
-
-# variable "subnet_network_bit" {
-
-# }
-
-# variable "enable_nat_gateway" {
-#   type    = bool
-#   default = false
-# }
+variable "enable_nat_gateway" {
+  type    = bool
+  default = false
+}
