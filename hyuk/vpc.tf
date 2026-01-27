@@ -10,7 +10,7 @@ module "main_vpc" {
   subnet_network_bit = 8
   # public subnet 0 사용 x
   public_subnets  = [1, 2, 3]
-  private_subnets = [10, 20, 30]
+  private_subnets = [101, 102, 103]
 
   enable_nat_gateway = true
   tags               = local.common_tags

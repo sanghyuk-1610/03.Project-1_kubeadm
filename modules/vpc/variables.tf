@@ -1,3 +1,20 @@
+# list로 받은 AZ를 map으로 변환
+locals {
+  public_subnets = {
+    for idx, az in var.availability_zones :
+    az => {
+      az           = az
+      subnet_index = var.public_subnets[idx]
+    }
+  }
+  private_subnets = {
+    for idx, az in var.availability_zones :
+    az => {
+      az           = az
+      subnet_index = var.private_subnets[idx]
+    }
+  }
+}
 variable "vpc_cidr" {
   type = string
 }

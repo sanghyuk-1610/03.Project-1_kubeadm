@@ -24,6 +24,12 @@ variable "availability_zone" {
   ]
 }
 
+# variable "key_name" {
+#   description = "SSH-Key Pair"
+#   type        = string
+#   default     = "hyuk-key"
+# }
+
 # variable "region" {
 #   description = "AWS Region"
 #   default     = "ap-northeast-2"
@@ -33,11 +39,6 @@ variable "availability_zone" {
 #   service_name = element(split("/", path.cwd), length(split("/", path.cwd)) - 1)
 # }
 
-# variable "key_name" {
-#   description = "SSH-Key Pair"
-#   type        = string
-#   default     = "hyuk-key"
-# }
 
 # variable "worker_count" {
 #   description = "worker ec2"
