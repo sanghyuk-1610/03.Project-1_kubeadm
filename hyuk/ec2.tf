@@ -1,3 +1,68 @@
+resource "aws_instance" "bastion" {
+  ami           = data.aws_ami.ubuntu.id
+  instance_type = "t3.micro"
+  subnet_id     = module.main_vpc.public_subnet_ids[0]
+  key_name      = var.key_name
+
+  vpc_security_group_ids = [aws_security_group.bastion_sg.id]
+
+
+  root_block_device {
+    volume_size = 20
+    volume_type = "gp3"
+  }
+  tags = merge(
+    local.common_tags,
+    {
+      Name = "bastion"
+    }
+  )
+}
+
+resource "aws_instance" "master" {
+  ami           = data.aws_ami.ubuntu.id
+  instance_type = "t3.medium"
+  subnet_id     = module.main_vpc.private_subnet_ids[0]
+  key_name      = var.key_name
+
+  vpc_security_group_ids = [aws_security_group.master_sg.id]
+
+
+  root_block_device {
+    volume_size = 20
+    volume_type = "gp3"
+  }
+  tags = merge(
+    local.common_tags,
+    {
+      Name = "master-node"
+    }
+  )
+}
+
+resource "aws_instance" "worker" {
+  for_each = {
+    for idx, subnet_id in module.main_vpc.private_subnet_ids :
+    idx => subnet_id
+  }
+
+  ami           = data.aws_ami.ubuntu.id
+  instance_type = "t3.large"
+  subnet_id     = each.value
+  key_name      = var.key_name
+
+  vpc_security_group_ids = [aws_security_group.worker_sg.id]
+
+
+  root_block_device {
+    volume_size = 20
+    volume_type = "gp3"
+  }
+  tags = {
+    Name = format("%s-worker-%s", local.service_name, each.key)
+  }
+}
+
 # module "master_node" {
 #   source        = "../modules/ec2"
 #   instance_name = "${local.service_name}-master"

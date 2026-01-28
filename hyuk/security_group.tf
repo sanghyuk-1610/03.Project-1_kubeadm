@@ -1,3 +1,86 @@
+resource "aws_security_group" "bastion_sg" {
+  name        = "bastion-sg"
+  description = "bastion security group"
+  vpc_id      = module.main_vpc.vpc_id
+
+  ingress {
+    from_port = 22
+    to_port   = 22
+    protocol  = "tcp"
+    cidr_blocks = [
+      "0.0.0.0/0"
+    ]
+  }
+
+  egress {
+    from_port = 0
+    to_port   = 0
+    protocol  = "-1"
+    cidr_blocks = [
+      "0.0.0.0/0"
+    ]
+  }
+}
+
+resource "aws_security_group" "master_sg" {
+  name        = "master-sg"
+  description = "master-node security group"
+  vpc_id      = module.main_vpc.vpc_id
+
+  ingress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = module.main_vpc.private_cidr_blocks
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = module.main_vpc.private_cidr_blocks
+  }
+}
+
+resource "aws_security_group_rule" "master_from_bastion_sg" {
+  type                     = "ingress"
+  from_port                = 22
+  to_port                  = 22
+  protocol                 = "tcp"
+  security_group_id        = aws_security_group.master_sg.id
+  source_security_group_id = aws_security_group.bastion_sg.id
+}
+
+
+resource "aws_security_group" "worker_sg" {
+  name        = "worker-sg"
+  description = "worker-node security group"
+  vpc_id      = module.main_vpc.vpc_id
+
+  ingress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = module.main_vpc.private_cidr_blocks
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = module.main_vpc.private_cidr_blocks
+  }
+}
+
+resource "aws_security_group_rule" "worker_from_bastion_sg" {
+  type                     = "ingress"
+  from_port                = 22
+  to_port                  = 22
+  protocol                 = "tcp"
+  security_group_id        = aws_security_group.worker_sg.id
+  source_security_group_id = aws_security_group.bastion_sg.id
+}
+
 # # --- Master Node Security Group ---
 # module "master_sg" {
 #   source      = "../modules/securitygroup" # 모듈 경로

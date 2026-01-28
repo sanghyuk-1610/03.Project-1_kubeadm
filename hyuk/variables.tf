@@ -24,11 +24,11 @@ variable "availability_zone" {
   ]
 }
 
-# variable "key_name" {
-#   description = "SSH-Key Pair"
-#   type        = string
-#   default     = "hyuk-key"
-# }
+variable "key_name" {
+  description = "SSH-Key Pair"
+  type        = string
+  default     = "hyuk-key"
+}
 
 # variable "region" {
 #   description = "AWS Region"
