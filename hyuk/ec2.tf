@@ -4,7 +4,7 @@ resource "aws_instance" "bastion" {
   subnet_id     = module.main_vpc.public_subnet_ids[0]
   key_name      = var.key_name
 
-  vpc_security_group_ids = [aws_security_group.bastion_sg.id]
+  vpc_security_group_ids = [module.bastion_sg.id]
 
 
   root_block_device {
@@ -25,7 +25,7 @@ resource "aws_instance" "master" {
   subnet_id     = module.main_vpc.private_subnet_ids[0]
   key_name      = var.key_name
 
-  vpc_security_group_ids = [aws_security_group.master_sg.id]
+  vpc_security_group_ids = [module.master_sg.id]
 
 
   root_block_device {
@@ -51,7 +51,7 @@ resource "aws_instance" "worker" {
   subnet_id     = each.value
   key_name      = var.key_name
 
-  vpc_security_group_ids = [aws_security_group.worker_sg.id]
+  vpc_security_group_ids = [module.worker_sg.id]
 
 
   root_block_device {
