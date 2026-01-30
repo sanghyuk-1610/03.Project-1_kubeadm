@@ -1,7 +1,7 @@
-# output "ids" {
-#   description = "생성된 EC2 인스턴스 ID 리스트"
-#   value       = aws_instance.instance[*].id
-# }
+output "instance_ids" {
+  description = "EC2 ID 리스트"
+  value       = aws_instance.instance[*].id
+}
 
 # output "private_ips" {
 #   description = "생성된 EC2 인스턴스의 Private IP 리스트"

@@ -1,9 +1,7 @@
 resource "aws_subnet" "public" {
   for_each = local.public_subnets
-  # count  = length(var.public_subnets)
-  vpc_id = aws_vpc.vpc.id
+  vpc_id   = aws_vpc.vpc.id
 
-  # 변수에서 az를 list(string)으로 받고 있으니, 별도 지정 없이 [count.index]로
   availability_zone = each.value.az
 
   # CIDR 계산: cidrsubnet(10.0.0.0/16, 8, 0) -> 10.0.0.0/24
@@ -22,8 +20,7 @@ resource "aws_subnet" "public" {
 
 resource "aws_subnet" "private" {
   for_each = local.private_subnets
-  # count  = length(var.private_subnets)
-  vpc_id = aws_vpc.vpc.id
+  vpc_id   = aws_vpc.vpc.id
 
   availability_zone = each.value.az
 
