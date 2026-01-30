@@ -13,6 +13,7 @@ module "bastion_sg" {
     }
   ]
 
+
   egress_cidr_rules = [
     {
       from_port = 0
@@ -52,6 +53,31 @@ module "worker_sg" {
       to_port   = 32767
       protocol  = "tcp"
       cidr      = cidr
+    }
+  ]
+
+  egress_cidr_rules = [
+    {
+      from_port = 0
+      to_port   = 0
+      protocol  = "-1"
+      cidr      = "0.0.0.0/0"
+    }
+  ]
+}
+
+module "alb_sg" {
+  source      = "../modules/securitygroup"
+  name        = "alb-sg"
+  description = "alb sg"
+  vpc_id      = module.main_vpc.vpc_id
+
+  ingress_cidr_rules = [
+    {
+      from_port = 80
+      to_port   = 80
+      protocol  = "tcp"
+      cidr      = "0.0.0.0/0"
     }
   ]
 
@@ -115,5 +141,14 @@ resource "aws_security_group_rule" "worker_to_worker_sg" {
   protocol                 = "-1"
   security_group_id        = module.worker_sg.id
   source_security_group_id = module.worker_sg.id
+}
+
+resource "aws_security_group_rule" "worker_from_alb_sg" {
+  type                     = "ingress"
+  from_port                = 30000
+  to_port                  = 32767
+  protocol                 = "-1"
+  security_group_id        = module.worker_sg.id
+  source_security_group_id = module.alb_sg.id
 }
 
