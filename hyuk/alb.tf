@@ -10,10 +10,14 @@ resource "aws_lb" "worker_alb" {
 }
 
 resource "aws_lb_target_group" "web_tg" {
-  name        = "web-tg"
-  port        = var.web_app_port
+  name = "web-tg"
+  port = var.web_app_port
+
   protocol    = "HTTP"
   target_type = "instance"
+  vpc_id      = module.main_vpc.vpc_id
+
+  # health_check 경로 추후 변경 필요
 
   health_check {
     path = "/"
@@ -27,6 +31,7 @@ resource "aws_lb_target_group" "api_tg" {
 
   protocol    = "HTTP"
   target_type = "instance"
+  vpc_id      = module.main_vpc.vpc_id
 
   # health_check 경로 추후 변경 필요
   health_check {
@@ -85,61 +90,21 @@ resource "aws_lb_listener_rule" "api_rule" {
   }
 }
 
+# for_each는 map 또는 set of strings 타입의 값만 인자로 받을 수 있음
+# local.worker_instance_ids는 tuple(리스트) 타입이므로, 이 값을 직접 사용하면 오류가 발생
+# toset()을 사용하여 tuple을 for_each가 요구하는 set of strings 타입으로 변환
 resource "aws_lb_target_group_attachment" "web_attachment" {
-  for_each         = toset(local.worker_instance_ids)
+  for_each         = local.worker_instance_ids
   target_group_arn = aws_lb_target_group.web_tg.arn
   target_id        = each.value
   port             = var.web_app_port
 }
 
 resource "aws_lb_target_group_attachment" "api_attachment" {
-  for_each         = toset(local.worker_instance_ids)
+  for_each         = local.worker_instance_ids
   target_group_arn = aws_lb_target_group.api_tg.arn
   target_id        = each.value
   port             = var.api_app_port
 }
 
-# resource "aws_lb" "main" {
-#   name               = "${local.service_name}-alb"
-#   internal           = false
-#   load_balancer_type = "application"
-#   security_groups    = [module.alb_sg.security_group_id]
-#   subnets            = module.main_vpc.public_subnet_ids
 
-#   tags = {
-#     name = "${local.service_name}-alb"
-#   }
-# }
-
-# resource "aws_lb_target_group" "main" {
-#   name        = "${local.service_name}-tg"
-#   port        = 30080
-#   protocol    = "HTTP"
-#   vpc_id      = module.main_vpc.vpc_id
-#   target_type = "instance"
-
-#   health_check {
-#     enabled = true
-#     # path    = "/"
-#     path     = "/healthz"
-#     protocol = "HTTP"
-#     matcher  = "200-399"
-#   }
-# }
-
-# resource "aws_lb_listener" "http" {
-#   load_balancer_arn = aws_lb.main.arn
-#   port              = 80
-#   protocol          = "HTTP"
-#   default_action {
-#     type             = "forward"
-#     target_group_arn = aws_lb_target_group.main.arn
-#   }
-# }
-
-# resource "aws_lb_target_group_attachment" "worker_nodes" {
-#   count            = length(module.worker_nodes)
-#   target_group_arn = aws_lb_target_group.main.arn
-#   target_id        = module.worker_nodes[count.index].instance_id
-#   port             = 30080
-# }

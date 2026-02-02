@@ -8,10 +8,10 @@ locals {
     Owner   = "Hyuk"
   }
 
-  # module에서 object 형태로 output하는걸 list로 평탄화
-  worker_instance_ids = flatten([
-    for k, v in module.worker_ec2 : v.instance_ids
-  ])
+  # ]... 형태를 사용해 merge() 개별인자로 받기.
+  worker_instance_ids = merge([
+    for name, mod in module.worker_ec2 : mod.instance_ids_map
+  ]...)
 }
 
 variable "vpc_cidr" {
