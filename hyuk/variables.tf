@@ -9,6 +9,7 @@ locals {
   }
 
   # ]... 형태를 사용해 merge() 개별인자로 받기.
+  # module output으로 받은 개별 map을 하나로 합치기.
   worker_instance_ids = merge([
     for name, mod in module.worker_ec2 : mod.instance_ids_map
   ]...)
