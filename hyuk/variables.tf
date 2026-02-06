@@ -36,6 +36,11 @@ variable "key_name" {
   default     = "hyuk-key"
 }
 
+variable "domain_name" {
+  type    = string
+  default = "hyuk-1610.com"
+}
+
 variable "web_app_port" {
   description = "worker service port"
   default     = 30080

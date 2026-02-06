@@ -9,8 +9,10 @@ module "worker_alb" {
   tags               = local.common_tags
 
   # listener 생성
-  listener_port     = 80
-  listener_protocol = "HTTP"
+  listener_port     = 443
+  listener_protocol = "HTTPS"
+  certification_arn = data.aws_acm_certificate.acm.arn
+  http_redirect     = true
 
   # target group 생성
   target_groups = {
@@ -46,6 +48,24 @@ module "worker_alb" {
     }
   }
 }
+
+# target group alb attach
+# for_each는 map 또는 set of strings 타입의 값만 인자로 받을 수 있음
+# module에서 output을 출력한걸 -> local에서 하나로 merge -> 해당 값 사용
+resource "aws_lb_target_group_attachment" "worker_web_attach" {
+  for_each         = local.worker_instance_ids
+  target_group_arn = module.worker_alb.target_group_arns["web_tg"]
+  target_id        = each.value
+  port             = var.web_app_port
+}
+
+resource "aws_lb_target_group_attachment" "worker_api_attach" {
+  for_each         = local.worker_instance_ids
+  target_group_arn = module.worker_alb.target_group_arns["api_tg"]
+  target_id        = each.value
+  port             = var.api_app_port
+}
+
 # resource "aws_lb" "worker_alb" {
 #   name               = "worker-alb"
 #   load_balancer_type = "application"
@@ -138,20 +158,6 @@ module "worker_alb" {
 #   }
 # }
 
-# # for_each는 map 또는 set of strings 타입의 값만 인자로 받을 수 있음
-# # module에서 output을 출력한걸 -> local에서 하나로 merge -> 해당 값 사용
-# resource "aws_lb_target_group_attachment" "web_attachment" {
-#   for_each         = local.worker_instance_ids
-#   target_group_arn = aws_lb_target_group.web_tg.arn
-#   target_id        = each.value
-#   port             = var.web_app_port
-# }
 
-# resource "aws_lb_target_group_attachment" "api_attachment" {
-#   for_each         = local.worker_instance_ids
-#   target_group_arn = aws_lb_target_group.api_tg.arn
-#   target_id        = each.value
-#   port             = var.api_app_port
-# }
 
 

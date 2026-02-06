@@ -36,6 +36,18 @@ variable "vpc_id" {
   type = string
 }
 
+variable "certification_arn" {
+  description = "HTTPS Listener Certification"
+  type        = string
+  default     = null
+}
+
+variable "http_redirect" {
+  description = "http -> https redirect 생성 여부"
+  type        = bool
+  default     = true
+}
+
 variable "listener_port" {
   type = number
 }

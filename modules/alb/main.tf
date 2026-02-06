@@ -33,6 +33,7 @@ resource "aws_lb_listener" "alb_listener" {
   load_balancer_arn = aws_lb.alb.arn
   port              = var.listener_port
   protocol          = var.listener_protocol
+  certificate_arn   = var.certification_arn
 
   default_action {
     type = "fixed-response"
@@ -40,6 +41,24 @@ resource "aws_lb_listener" "alb_listener" {
       content_type = "text/plain"
       status_code  = "404"
       message_body = "Not Found"
+    }
+  }
+}
+
+resource "aws_lb_listener" "http_redirect" {
+  # http_redirect가 true(1) 면 생성, false(0)이면 생성하지 않음(default : true)
+  count = var.http_redirect ? 1 : 0
+
+  load_balancer_arn = aws_lb.alb.arn
+  port              = 80
+  protocol          = "HTTP"
+
+  default_action {
+    type = "redirect"
+    redirect {
+      port        = "443"
+      protocol    = "HTTPS"
+      status_code = "HTTP_301"
     }
   }
 }

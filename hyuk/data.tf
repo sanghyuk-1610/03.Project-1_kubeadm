@@ -18,3 +18,9 @@ data "aws_ami" "ubuntu" {
   }
   owners = ["099720109477"]
 }
+
+data "aws_acm_certificate" "acm" {
+  domain      = var.domain_name
+  statuses    = ["ISSUED"]
+  most_recent = true
+}
