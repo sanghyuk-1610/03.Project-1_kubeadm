@@ -12,7 +12,7 @@
 - **소요 기간** : ?
 - **소모 비용 : ?**
 
-1. **AWS Infra Resource 명세(Terraform 구성)**
+2. **AWS Infra Resource 명세(Terraform 구성)**
 
 - 고가용성(HA) 확보를 위해 멀티 AZ를 필수 조건으로 진행
   - **A. Network Layer(VPC & Subnet)**
@@ -131,7 +131,7 @@
         - Target : Monitoring EC2 Instance
         - Ports : `30000` (grafana), `5601` (kibana)
 
-1. **Application 및 K8s Architecture**
+2. **Application 및 K8s Architecture**
 
 - Infra 위에 올라갈 소프트웨어 논리 구조
   - **A. 3-Tier Micro services Structure**
@@ -166,7 +166,7 @@
       - **Fluentd/Fluentbit :** Log 수집기 (DaemonSet으로 모든 Node에 배포)
       - **Kibana :** 시각화 대시보드 (Deployment로 배포)
 
-1. 전체 트래픽 흐름 (Traffic Flow)
+3. 전체 트래픽 흐름 (Traffic Flow)
 
 - 사용자가 내가 설정할 도메인(e.g. `www.shop-master.com`)에 접속했을때의 흐름
   1. **User** -> `www.shop-master.com` 접속 -> **ALB** -> **TG-Web(30080)** -> **Frontend Pod**
