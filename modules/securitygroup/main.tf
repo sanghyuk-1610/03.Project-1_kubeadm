@@ -25,3 +25,29 @@ resource "aws_security_group" "securitygroup" {
   #   }
   # }
 }
+
+resource "aws_security_group_rule" "ingress_cidr" {
+  for_each = {
+    for idx, rule in var.ingress_cidr_rules : idx => rule
+  }
+
+  type              = "ingress"
+  from_port         = each.value.from_port
+  to_port           = each.value.to_port
+  protocol          = each.value.protocol
+  cidr_blocks       = [each.value.cidr]
+  security_group_id = aws_security_group.securitygroup.id
+}
+
+resource "aws_security_group_rule" "egress_cidr" {
+  for_each = {
+    for idx, rule in var.egress_cidr_rules : idx => rule
+  }
+
+  type              = "egress"
+  from_port         = each.value.from_port
+  to_port           = each.value.to_port
+  protocol          = each.value.protocol
+  cidr_blocks       = [each.value.cidr]
+  security_group_id = aws_security_group.securitygroup.id
+}

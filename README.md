@@ -1,9 +1,4 @@
-# PROJECT-1
-
 ### Project1 시나리오 Infra 명세서
-
-- 추가 예정 사항
-  Observability를 위한 별도 target group 및 도메인
 
 ---
 
@@ -30,7 +25,7 @@
       1. **Public Subnet AZ a & AZ c & AZ d :** (CIDR : `10.0.1.0/24`, `10.0.2.0/24`, `10.0.3.0/24`)
          - 용도 : ALB, BastionHost, NAT Gateway
          - `MapPublicIpOnLaunch` : True
-      2. **Private Subnet AZ a & AZ c & AZ d :** (CIDR : `10.0.10.0/24`, `10.0.20.0/24`, `10.0.30.0/24`)
+      2. **Private Subnet AZ a & AZ c & AZ d :** (CIDR : `10.0.101.0/24`, `10.0.102.0/24`, `10.0.103.0/24`)
          - 용도 : K8s Master Node, K8s Worker Nodes (외부 접근 차단)
          - Routing Table :
            - 각 Private Subnet이 본인 **AZ**의 **Nat Gateway**를 통해 인터넷으로 나가도록 Routing Table 분리
@@ -50,34 +45,91 @@
       - 수량 : 3대 (Private Subnet 가용 영역별 분산 배치)
       - Type : `t3.large`
         - Java 기반 App과 DB를 실행하기에는 `t3.medium` 은 사양이 부족할 수 있음
-  - **C. Load Balancer(ALB)**
+    - **Management Worker Node :**
+      - 수량 : 1대(Private Subnet 위치)
+      - Type: `t3.large` (Jenkins Build 시 CPU/RAM 소모가 높음)
+      - 역할 : Jenkins, ArgoCD Pod 수용(K8s Taint/NodeSelector를 통해 분리 배포)
+  - **C. Domain & Security**
+    - **Domain** : `hyuk-1610.com` (Route53 Pulbic Hosted Zone)
+    - **ACM (Certificate Manager)** : `*.hyuk-1610.com` (Wildcard SSL 인증서 발급)
+    - **DNS Record :**
+      - `A Record (Alias)` : `hyuk-1610.com` → `ALB DNS Name`
+      - `A Record (Alias)` : `www.hyuk-1610.com` → `ALB DNS Name`
+  - **D. Load Balancer(ALB)**
     - **Type :** Application Load Balancer (Internet-facing)
     - **Subnets :** Public Subnet 전부 지정(3개의 가용영역으로 분산)
-    - **위치 :** Public Subnet 2곳 지정
+    - **위치 :** Public Subnet 3곳 지정
     - **Listener :**
-      - Port 80 (HTTP)
-      - Port 443 (HTTPS)
+      - Port 80 (HTTP) : Redirect to HTTPS(443)
+      - Port 443 (HTTPS) : ACM 인증서(`*.hyuk-1610.com`) 적용
     - **Target Group 1(WEB) :**
       - Type : **Instance** (Worker Node의 ID로 연결)
       - Port : **30080**
-      - path : `/`
-      - Health Check Path : `/` or `/healthz`
+      - path : `/*`
+      - Health Check Path : 기본 `/` , Application 설정 후 `/healthz`
     - **Target Group 2(API) :**
       - Type : **Instance** (Worker Node의 ID로 연결)
       - Port : **30081**
       - path : `/api/*`
-      - Health Check Path : `/` or `/healthz`
-  - **D. Security Group**
-    1. **ALB SG** : Inbound `80` (0.0.0.0/0)
+      - Health Check Path : 기본 `/` , Application 설정 후 `/healthz`
+    - **Listener Rule :**
+      - Type : 경로기반 Routing
+        - web-tg : `/*`
+        - api-tg : `/api/*`
+    ***
+    - **Target Group 3(Jenkins) :**
+      - Type : **Instance** (Mgmt Node의 ID로 연결)
+      - Port : **30001**
+      - Health Check Path : `/login`
+    - **Target Group 4(ArgoCD) :**
+      - Type : **Instance** (Mgmt Node의 ID로 연결)
+      - Port : **30002**
+      - Health Check Path : `/`
+    - **Listener Rule :**
+      - Type : Host Header 기반 Routing
+        - jenkins-tg :`jenkins.hyuk-1610.com`
+        - argocd-tg : `argocd.hyuk-1610.com`
+  - **E. Security Group**
+    1. **ALB SG** : Inbound `80` , `443`(0.0.0.0/0)
     2. **Bastion SG** : Inbound `22` (관리자 IP Only)
-    3. **K8s Node SG (Master & Worker 공용 혹은 분리)** :
-       - Inbound `22` : from **Bastion SG(**Bastion에서만 SSH 접근 허용**)**
-       - Inbound `All Traffic` (Self) : Node끼리의 통신(Pod Network) 허용
-       - Inbound `30000-32767` : from **ALB SG** (ALB를 통해서만 서비스 접근 허용)
-  - **E. IAM Role & Instance Profile**
+    3. **K8s Node SG (Master & Worker SG 분리)** :
+       1. Master :
+          - Inbound `22` : from **Bastion SG(**Bastion에서만 SSH 접근 허용**)**
+          - Inbound `6443` : from **Worker SG**
+          - Inbound `10250` : from **Worker SG**
+       2. Worker :
+          - Inbound `22` : from **Bastion SG(**Bastion에서만 SSH 접근 허용**)**
+          - Inbound `30000-32767` : from **Internal CIDR(ALB Port로 변경)**
+          - Inbound `10250` : from **Master SG**
+          - Inbound `ALL` : **Worker** to **Worker**
+    4. **Management Worker Node :**
+       - Inbound `22` **:** from **Bastion SG**
+       - Inbound `30001`**(jenkins) :** from **ALB SG**
+       - Inbound `30002`**(ArgoCD) :** from **ALB SG**
+       - Inbound `ALL` **:** from **Master / Worker SG**
+  - **F. IAM Role & Instance Profile**
     - Worker Node가 ECR에서 이미지를 `pull` 할 수 있도록 역할 부여
       - ECR 관련
       - Storage 관련
+
+---
+
+- Observability Infra 명세 (Future Plan)
+  - **Dedicated Monitoring Node (EC2)**
+    - **목적 :**
+      - K8s Cluster(Worker Node)가 죽어도, Log와 Metric을 수집하는 서버는 살아서 원인을 분석해야 함.
+      - 또한, EFK Stack은 Memory 를 많이 먹기 때문에 분리하는게 효율적
+    - **Spec :**
+      - **Type :** `t3.xlarge` or `m5.large` (memory 최적화)
+      - **Disk** : EBS 100GB
+      - **Subnet** : Private
+    - **Software :** Prometheus, Grafana, EFK
+    - **Access :**
+      - **ALB** : e.g. Domain `grafana.hyuk-1610.com` , `kibana.hyuk-1610.com`
+      - Listener Rules : Host Header 기반
+      - Target Group :
+        - Target : Monitoring EC2 Instance
+        - Ports : `30000` (grafana), `5601` (kibana)
 
 1. **Application 및 K8s Architecture**
 
@@ -125,10 +177,13 @@
 
 ### [Enterprise 3-Tier MSA 아키텍처 및 Full-Cycle 자동화]
 
-이 프로젝트의 목표는 단순한 배포를 넘어, **고가용성(High Availability) 및 장애 복구(DR) 능력을 갖춘 표준 인프라**를 완성하는 것.
+이 프로젝트의 목표는 단순한 배포를 넘어, **수백만 명의 사용자를 수용할 수 있는 고가용성(High Availability) 및 장애 복구(DR) 능력을 갖춘 표준 인프라**를 완성하는 것.
 
-- **프로젝트 시나리오:** 대규모 트래픽이 발생하는 '이커머스 플랫폼'의 k8s기반 아키텍쳐 구축.
-
+- **프로젝트 시나리오:** 대규모 트래픽이 발생하는 '이커머스 플랫폼'의 백엔드 시스템 구축.
+- **핵심 아키텍처:**
+  - **Frontend:** React/Next.js (Static Hosting + SSR)
+  - **Backend API:** Java/Spring Boot (RESTful API)
+  - **Database/Cache:** MySQL (StatefulSet) & Redis (In-memory Cache)
 - **프로젝트 범위 (설계-구축-심화-고도화):**
   1. **IaC 기반 인프라 구축:** Terraform으로 VPC, Subnet, ALB, EKS(또는 EC2 기반 K8s)를 코드로 프로비저닝.
   2. **Full GitOps Pipeline:** Jenkins(CI)와 ArgoCD(CD)를 연동하여 코드 수정부터 배포까지 100% 자동화.
