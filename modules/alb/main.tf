@@ -63,21 +63,36 @@ resource "aws_lb_listener" "http_redirect" {
   }
 }
 
+# 경로기반과 host header 기반 rule을 모두 받을 수 있도록 설정
+# try(a, b) = a가 에러시 b 반환
 resource "aws_lb_listener_rule" "alb_listener_rule" {
   for_each = var.rules
 
   listener_arn = aws_lb_listener.alb_listener.arn
   priority     = each.value.priority
 
-
   action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.alb_tg[each.value.target_group_key].arn
   }
 
-  condition {
-    path_pattern {
-      values = each.value.path_pattern
+  # host header 기반
+  dynamic "condition" {
+    for_each = each.value.host_header != null ? each.value.host_header : []
+    content {
+      host_header {
+        values = [condition.value]
+      }
+    }
+  }
+
+  # 경로 기반
+  dynamic "condition" {
+    for_each = each.value.path_pattern != null ? each.value.path_pattern : []
+    content {
+      path_pattern {
+        values = [condition.value]
+      }
     }
   }
 }

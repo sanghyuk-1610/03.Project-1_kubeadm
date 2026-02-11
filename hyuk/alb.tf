@@ -22,11 +22,26 @@ module "worker_alb" {
       protocol          = "HTTP"
       health_check_path = "/"
     }
+
     api_tg = {
       name              = "api-tg"
       port              = var.api_app_port
       protocol          = "HTTP"
-      health_check_path = "/healthz"
+      health_check_path = "/"
+    }
+
+    jenkins_tg = {
+      name              = "jenkins-tg"
+      port              = var.jenkins_port
+      protocol          = "HTTP"
+      health_check_path = "/login"
+    }
+
+    argocd_tg = {
+      name              = "argocd-tg"
+      port              = var.argocd_port
+      protocol          = "HTTP"
+      health_check_path = "/"
     }
   }
 
@@ -45,6 +60,18 @@ module "worker_alb" {
       path_pattern = [
         "/api/*"
       ]
+    }
+
+    jenkins_rule = {
+      priority         = 30
+      target_group_key = "jenkins_tg"
+      host_header      = ["jenkins.hyuk-1610.com"]
+    }
+
+    argocd_rule = {
+      priority         = 40
+      target_group_key = "argocd_tg"
+      host_header      = ["argocd.hyuk-1610.com"]
     }
   }
 }
@@ -66,98 +93,19 @@ resource "aws_lb_target_group_attachment" "worker_api_attach" {
   port             = var.api_app_port
 }
 
-# resource "aws_lb" "worker_alb" {
-#   name               = "worker-alb"
-#   load_balancer_type = "application"
-#   security_groups    = [module.alb_sg.id]
-#   subnets            = module.main_vpc.public_subnet_ids
+# jenkins, argocd가 실행될 mgmt node는 ec2 1대이므로, for each를 사용하지 않음
+# ec2 module에서 output을 map으로 하기 때문에 map의 values를 꺼내서 사용
+resource "aws_lb_target_group_attachment" "jenkins_attach" {
+  target_group_arn = module.worker_alb.target_group_arns["jenkins_tg"]
+  target_id        = values(module.mgmt_ec2.instance_ids_map)[0]
+  port             = var.jenkins_port
+}
 
-#   tags = {
-#     name = "worker-alb"
-#   }
-# }
-
-# resource "aws_lb_target_group" "web_tg" {
-#   name = "web-tg"
-#   port = var.web_app_port
-
-#   protocol    = "HTTP"
-#   target_type = "instance"
-#   vpc_id      = module.main_vpc.vpc_id
-
-#   # health_check 경로 추후 변경 필요
-
-#   health_check {
-#     path = "/"
-#     port = "traffic-port"
-#   }
-# }
-
-# resource "aws_lb_target_group" "api_tg" {
-#   name = "api-tg"
-#   port = var.api_app_port
-
-#   protocol    = "HTTP"
-#   target_type = "instance"
-#   vpc_id      = module.main_vpc.vpc_id
-
-#   # health_check 경로 추후 변경 필요
-#   health_check {
-#     path = "/healthz"
-#     port = "traffic-port"
-#   }
-# }
-
-# resource "aws_lb_listener" "worker_listener" {
-#   load_balancer_arn = aws_lb.worker_alb.arn
-#   port              = 80
-#   protocol          = "HTTP"
-#   default_action {
-#     type = "fixed-response"
-#     fixed_response {
-#       content_type = "text/plain"
-#       status_code  = "404"
-#       message_body = "Not Found"
-#     }
-#   }
-# }
-
-# resource "aws_lb_listener_rule" "web_rule" {
-#   listener_arn = aws_lb_listener.worker_listener.arn
-#   priority     = 10
-
-#   action {
-#     type             = "forward"
-#     target_group_arn = aws_lb_target_group.web_tg.arn
-#   }
-
-#   condition {
-#     path_pattern {
-#       values = [
-#         "/*"
-#       ]
-#     }
-#   }
-# }
-
-# resource "aws_lb_listener_rule" "api_rule" {
-#   listener_arn = aws_lb_listener.worker_listener.arn
-#   priority     = 20
-
-#   action {
-#     type             = "forward"
-#     target_group_arn = aws_lb_target_group.api_tg.arn
-#   }
-
-#   condition {
-#     path_pattern {
-#       values = [
-#         "/api/*"
-#       ]
-#     }
-#   }
-# }
-
+resource "aws_lb_target_group_attachment" "argocd_attach" {
+  target_group_arn = module.worker_alb.target_group_arns["argocd_tg"]
+  target_id        = values(module.mgmt_ec2.instance_ids_map)[0]
+  port             = var.argocd_port
+}
 
 
 

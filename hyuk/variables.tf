@@ -50,3 +50,13 @@ variable "api_app_port" {
   description = "worker service port"
   default     = 30081
 }
+
+variable "jenkins_port" {
+  description = "jenkins port"
+  default     = 30001
+}
+
+variable "argocd_port" {
+  description = "argocd port"
+  default     = 30002
+}

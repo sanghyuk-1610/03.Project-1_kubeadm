@@ -60,6 +60,7 @@ variable "rules" {
   type = map(object({
     priority         = number
     target_group_key = string
-    path_pattern     = list(string)
+    path_pattern     = optional(list(string))
+    host_header      = optional(list(string))
   }))
 }

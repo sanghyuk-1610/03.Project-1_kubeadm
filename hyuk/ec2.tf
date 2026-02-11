@@ -47,3 +47,17 @@ module "worker_ec2" {
   tags = local.common_tags
 }
 
+module "mgmt_ec2" {
+  source        = "../modules/ec2"
+  instance_name = "mgmt-node"
+  ami_id        = data.aws_ami.ubuntu.id
+  instance_type = "t3.large"
+  subnet_id     = module.main_vpc.private_subnet_ids[0]
+  key_name      = var.key_name
+
+  vpc_security_group_ids = [module.mgmt_sg.id]
+  iam_instance_profile   = module.mgmt_iam.instance_profile_name
+
+  tags = local.common_tags
+}
+

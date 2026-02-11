@@ -66,6 +66,24 @@ module "worker_sg" {
   ]
 }
 
+module "mgmt_sg" {
+  source      = "../modules/securitygroup"
+  name        = "mgmt-ag"
+  description = "mgmt-node-ec2 sg"
+  vpc_id      = module.main_vpc.vpc_id
+
+  egress_cidr_rules = [
+    {
+      from_port = 0
+      to_port   = 0
+      protocol  = "-1"
+      cidr      = "0.0.0.0/0"
+    }
+  ]
+}
+
+
+
 module "alb_sg" {
   source      = "../modules/securitygroup"
   name        = "alb-sg"
@@ -157,4 +175,47 @@ resource "aws_security_group_rule" "worker_from_alb_sg" {
   security_group_id        = module.worker_sg.id
   source_security_group_id = module.alb_sg.id
 }
+
+resource "aws_security_group_rule" "mgmt_from_bastion_sg" {
+  type                     = "ingress"
+  from_port                = 22
+  to_port                  = 22
+  protocol                 = "tcp"
+  security_group_id        = module.mgmt_sg.id
+  source_security_group_id = module.bastion_sg.id
+}
+
+resource "aws_security_group_rule" "mgmt_from_alb_sg" {
+  for_each = {
+    jenkins = 30001
+    argocd  = 30002
+  }
+
+  type                     = "ingress"
+  from_port                = each.value
+  to_port                  = each.value
+  protocol                 = "tcp"
+  security_group_id        = module.mgmt_sg.id
+  source_security_group_id = module.alb_sg.id
+}
+
+resource "aws_security_group_rule" "mgmt_from_master_sg" {
+  type                     = "ingress"
+  from_port                = 0
+  to_port                  = 0
+  protocol                 = "-1"
+  security_group_id        = module.mgmt_sg.id
+  source_security_group_id = module.master_sg.id
+}
+
+resource "aws_security_group_rule" "mgmt_from_worker_sg" {
+  type                     = "ingress"
+  from_port                = 0
+  to_port                  = 0
+  protocol                 = "-1"
+  security_group_id        = module.mgmt_sg.id
+  source_security_group_id = module.worker_sg.id
+}
+
+
 
