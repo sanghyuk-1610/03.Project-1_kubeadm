@@ -24,7 +24,7 @@ variable "user_data" {
 }
 
 variable "root_block_device" {
-  default = 20
+  default = 50
 }
 
 variable "tags" {

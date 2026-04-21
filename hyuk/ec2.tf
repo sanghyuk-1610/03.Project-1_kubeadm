@@ -17,7 +17,7 @@ module "master_ec2" {
 
   instance_name = "master-node"
   ami_id        = data.aws_ami.ubuntu.id
-  instance_type = "t3.medium"
+  instance_type = "t3.large"
   subnet_id     = module.main_vpc.private_subnet_ids[0]
   key_name      = var.key_name
 

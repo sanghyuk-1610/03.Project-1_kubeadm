@@ -48,14 +48,14 @@ module "worker_alb" {
   #listener rule 생성
   rules = {
     web_rule = {
-      priority         = 10
+      priority         = 40
       target_group_key = "web_tg"
       path_pattern = [
         "/*"
       ]
     }
     api_rule = {
-      priority         = 20
+      priority         = 30
       target_group_key = "api_tg"
       path_pattern = [
         "/api/*"
@@ -63,13 +63,13 @@ module "worker_alb" {
     }
 
     jenkins_rule = {
-      priority         = 30
+      priority         = 10
       target_group_key = "jenkins_tg"
       host_header      = ["jenkins.hyuk-1610.com"]
     }
 
     argocd_rule = {
-      priority         = 40
+      priority         = 20
       target_group_key = "argocd_tg"
       host_header      = ["argocd.hyuk-1610.com"]
     }
