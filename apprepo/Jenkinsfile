@@ -1,0 +1,115 @@
+pipeline {
+    agent {
+        kubernetes {
+            yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+  - name: kaniko
+    image: gcr.io/kaniko-project/executor:debug
+    command: ['sleep', '9999999']
+    volumeMounts:
+    - name: kaniko-secret
+      mountPath: /kaniko/.docker
+  volumes:
+  - name: kaniko-secret
+    secret:
+      secretName: ecr-secret
+      items:
+      - key: .dockerconfigjson
+        path: config.json
+"""
+        }
+    }
+
+    environment {
+        AWS_ACCOUNT_ID  = credentials('aws-account-id')
+        AWS_REGION      = 'ap-northeast-2'
+        ECR_BACKEND     = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/backend"
+        ECR_FRONTEND    = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/frontend"
+        GIT_SHA         = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+        CONFIG_REPO_URL = credentials('config-repo-url')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                echo "✅ Checkout: ${GIT_SHA}"
+                checkout scm
+            }
+        }
+
+        stage('Test') {
+            steps {
+                container('kaniko') {
+                    sh 'echo "Test stage (추후 mvn test 추가)"'
+                }
+            }
+        }
+
+        stage('Build & Push Backend') {
+            steps {
+                container('kaniko') {
+                    sh """
+                        /kaniko/executor \
+                          --context=dir://backend \
+                          --dockerfile=backend/Dockerfile \
+                          --destination=${ECR_BACKEND}:${GIT_SHA} \
+                          --destination=${ECR_BACKEND}:latest \
+                          --cache=true
+                    """
+                }
+            }
+        }
+
+        stage('Build & Push Frontend') {
+            steps {
+                container('kaniko') {
+                    sh """
+                        /kaniko/executor \
+                          --context=dir://frontend \
+                          --dockerfile=frontend/Dockerfile \
+                          --destination=${ECR_FRONTEND}:${GIT_SHA} \
+                          --destination=${ECR_FRONTEND}:latest \
+                          --cache=true
+                    """
+                }
+            }
+        }
+
+        stage('Update Config Repo') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'github-credential',
+                    usernameVariable: 'GIT_USER',
+                    passwordVariable: 'GIT_TOKEN'
+                )]) {
+                    sh """
+                        git clone https://${GIT_USER}:${GIT_TOKEN}@${CONFIG_REPO_URL} config-repo
+                        cd config-repo
+
+                        # backend image tag 업데이트
+                        sed -i 's|image: .*backend:.*|image: ${ECR_BACKEND}:${GIT_SHA}|' \\
+                            overlays/prod/backend-patch.yaml
+
+                        # frontend image tag 업데이트
+                        sed -i 's|image: .*frontend:.*|image: ${ECR_FRONTEND}:${GIT_SHA}|' \\
+                            overlays/prod/frontend-patch.yaml
+
+                        git config user.email "jenkins@hyuk-1610.com"
+                        git config user.name "Jenkins CI"
+                        git add .
+                        git commit -m "ci: update image tag to ${GIT_SHA}" || echo "No changes"
+                        git push
+                    """
+                }
+            }
+        }
+    }
+
+    post {
+        success { echo "✅ Pipeline 성공: ${GIT_SHA}" }
+        failure { echo "❌ Pipeline 실패: ${GIT_SHA}" }
+    }
+}
