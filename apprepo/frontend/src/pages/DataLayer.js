@@ -94,6 +94,13 @@ export default function DataLayer() {
                 : `✗ ${results.write.msg}`}
             </div>
           )}
+          {results.read && (
+            <div className={`result-box ${results.read.ok ? 'success' : 'error'}`}>
+              {results.read.ok
+                ? `✓ SELECT OK | ${results.read.data.elapsedMs}ms\n총 ${results.read.data.count}건 조회`
+                : `✗ ${results.read.msg}`}
+            </div>
+          )}
           {results.bulk && (
             <div className={`result-box ${results.bulk.ok ? 'success' : 'error'}`}>
               {results.bulk.ok

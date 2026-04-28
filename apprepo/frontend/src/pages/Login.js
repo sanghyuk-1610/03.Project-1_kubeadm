@@ -10,7 +10,7 @@ const PURPOSES = [
   '기타',
 ];
 
-export default function Login() {
+export default function Login({ onLogin }) {
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [loading, setLoading] = useState(false);
@@ -24,6 +24,7 @@ export default function Login() {
     try {
       const res = await createVisitor(name.trim(), purpose);
       sessionStorage.setItem('visitor', JSON.stringify(res.data));
+      onLogin();
       navigate('/app/architecture');
     } catch {
       setError('서버 연결 실패. 잠시 후 다시 시도해주세요.');
