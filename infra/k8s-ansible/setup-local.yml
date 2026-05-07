@@ -1,0 +1,60 @@
+# 로컬 머신의 ~/.ssh/config를 Ansible inventory IP로 자동 업데이트
+# 실행: ansible-playbook setup-local.yml (inventory가 필요하지 않음, localhost만 사용)
+
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    home_dir: "{{ lookup('env', 'HOME') }}"
+  tasks:
+    - name: ~/.ssh 디렉토리 존재 확인
+      file:
+        path: "{{ home_dir }}/.ssh"
+        state: directory
+        mode: "0700"
+
+    - name: ~/.ssh/config 파일 존재 확인
+      file:
+        path: "{{ home_dir }}/.ssh/config"
+        state: touch
+        mode: "0600"
+
+    - name: k8s 클러스터 SSH 설정 블록 추가/업데이트 (blockinfile로 멱등성 보장)
+      blockinfile:
+        path: "{{ home_dir }}/.ssh/config"
+        marker: "# {mark} ANSIBLE MANAGED BLOCK: k8s-cluster"
+        block: |
+          Host bastion
+              HostName {{ hostvars['bastion']['ansible_host'] }}
+              User ubuntu
+              IdentityFile ~/.ssh/hyuk-key.pem
+
+          Host master
+              HostName {{ hostvars['master-node']['ansible_host'] }}
+              User ubuntu
+              IdentityFile ~/.ssh/hyuk-key.pem
+              ProxyJump bastion
+
+          Host mgmt
+              HostName {{ hostvars['mgmt-node']['ansible_host'] }}
+              User ubuntu
+              IdentityFile ~/.ssh/hyuk-key.pem
+              ProxyJump bastion
+          {% for host in groups['workers'] %}
+          Host {{ host }}
+              HostName {{ hostvars[host]['ansible_host'] }}
+              User ubuntu
+              IdentityFile ~/.ssh/hyuk-key.pem
+              ProxyJump bastion
+          {% endfor %}
+        create: yes
+        mode: "0600"
+
+    - name: 업데이트된 SSH config 출력 (확인용)
+      command: grep -A 5 "k8s-cluster" {{ home_dir }}/.ssh/config
+      register: ssh_config_output
+      changed_when: false
+
+    - name: SSH config 내용 표시
+      debug:
+        msg: "{{ ssh_config_output.stdout_lines }}"

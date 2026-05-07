@@ -1,214 +1,329 @@
-# /k8s-ansible/k8s-setup.yml
-
-# 모든 노드 공통 설정 (Master & Worker)
-- hosts: all
-  become: yes # 모든 작업은 root 권한(sudo)으로 실행
+# ────────────────────────────────────────────────────────────────────────────
+# Play 1. 전체 Node 공통 사전 설정
+# Master / Worker 3대 / Mgmt — 5대 동일하게 적용
+# ────────────────────────────────────────────────────────────────────────────
+- name: Play 1 - 전체 Node 공통 사전 설정
+  hosts: k8s:mgmt   # k8s = masters + workers, mgmt 별도 추가
+  become: true
   tasks:
-    - name: 1. Swap 비활성화 (Kubelet 요구사항)
-      shell: |
-        swapoff -a
-        sed -i '/ swap / s/^\(.*\)$/#\1/g' /etc/fstab
 
-    - name: 2. 커널 모듈 로드 (Overlay, Br_netfilter)
-      blockinfile:
-        path: /etc/modules-load.d/k8s.conf
-        create: yes
-        block: |
+    - name: apt update & upgrade
+      apt:
+        update_cache: yes
+        upgrade: yes
+
+    - name: swap 즉시 비활성화
+      # kubelet은 swap이 활성화되어 있으면 시작을 거부함
+      command: swapoff -a
+
+    - name: fstab에서 swap 라인 주석 처리 (재부팅 후 유지)
+      replace:
+        path: /etc/fstab
+        regexp: '^([^#].*\sswap\s.*)$'
+        replace: '#\1'
+
+    - name: 커널 모듈 설정 파일 생성
+      # overlay    : Containerd 컨테이너 파일시스템 레이어 구성
+      # br_netfilter : Bridge 트래픽이 iptables를 통과하도록 허용
+      copy:
+        dest: /etc/modules-load.d/k8s.conf
+        content: |
           overlay
           br_netfilter
 
-    - name: 3. 커널 모듈 즉시 적용
-      shell: |
-        modprobe overlay
-        modprobe br_netfilter
+    - name: overlay 커널 모듈 즉시 로드
+      modprobe:
+        name: overlay
 
-    - name: 4. 시스템 파라미터 설정 (네트워크 브릿지)
-      blockinfile:
-        path: /etc/sysctl.d/k8s.conf
-        create: yes
-        block: |
+    - name: br_netfilter 커널 모듈 즉시 로드
+      modprobe:
+        name: br_netfilter
+
+    - name: 커널 네트워크 파라미터 설정
+      # iptables가 Bridge 트래픽 제어 / IP 포워딩 활성화
+      copy:
+        dest: /etc/sysctl.d/k8s.conf
+        content: |
           net.bridge.bridge-nf-call-iptables  = 1
           net.bridge.bridge-nf-call-ip6tables = 1
           net.ipv4.ip_forward                 = 1
 
-    - name: 5. 시스템 파라미터 즉시 적용
-      shell: sysctl --system
+    - name: sysctl 설정 즉시 적용
+      command: sysctl --system
 
-    - name: 6. 기존(망가진) Docker 저장소 파일 삭제
-      file:
-        path: /etc/apt/sources.list.d/docker.list
-        state: absent
-
-    - name: 7. 필수 패키지 설치 (Containerd 설치 준비)
+    - name: Containerd 의존 패키지 설치
       apt:
         name:
           - ca-certificates
           - curl
           - gnupg
-          - lsb-release
         state: present
+
+    - name: Docker GPG 키 디렉토리 생성
+      file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: '0755'
+
+    - name: Docker GPG 키 등록
+      shell: |
+        curl -fsSL https://download.docker.com/linux/ubuntu/gpg | \
+        gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+      args:
+        creates: /etc/apt/keyrings/docker.gpg
+
+    - name: Docker APT 저장소 등록 (Containerd 포함)
+      shell: |
+        echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+        https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | \
+        tee /etc/apt/sources.list.d/docker.list > /dev/null
+      args:
+        creates: /etc/apt/sources.list.d/docker.list
+
+    - name: apt update (Docker 저장소 반영)
+      apt:
         update_cache: yes
 
-    - name: 8. Docker GPG 키 추가
-      shell: |
-        mkdir -p /etc/apt/keyrings
-        curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg --yes
-
-    - name: 9. 아키텍처 확인
-      shell: dpkg --print-architecture
-      register: deb_arch
-
-    - name: 10. OS 코드네임 확인
-      shell: lsb_release -cs
-      register: os_codename
-
-    - name: 11. Docker 저장소 추가 (변수 사용)
-      shell: |
-        echo "deb [arch={{ deb_arch.stdout }} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu {{ os_codename.stdout }} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
-
-    - name: 12. Containerd 설치
+    - name: Containerd 설치
       apt:
         name: containerd.io
         state: present
+
+    - name: Containerd 기본 설정 파일 생성
+      # creates 없음: 기존 파일이 disabled_plugins=["cri"] 상태일 수 있어서 항상 재생성
+      shell: containerd config default > /etc/containerd/config.toml
+
+    - name: SystemdCgroup = true 설정
+      # kubelet과 Containerd의 cgroup 드라이버를 systemd로 통일
+      replace:
+        path: /etc/containerd/config.toml
+        regexp: 'SystemdCgroup = false'
+        replace: 'SystemdCgroup = true'
+
+    - name: Containerd 재시작 및 자동 시작 등록
+      systemd:
+        name: containerd
+        state: restarted
+        enabled: yes
+
+    - name: Kubernetes GPG 키 등록
+      shell: |
+        curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.30/deb/Release.key | \
+        gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+      args:
+        creates: /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+    - name: Kubernetes APT 저장소 등록
+      copy:
+        dest: /etc/apt/sources.list.d/kubernetes.list
+        content: |
+          deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.30/deb/ /
+
+    - name: apt update (Kubernetes 저장소 반영)
+      apt:
         update_cache: yes
 
-    - name: 13. Containerd 설정 (SystemdCgroup 활성화)
-      shell: |
-        containerd config default > /etc/containerd/config.toml
-        sed -i 's/SystemdCgroup = false/SystemdCgroup = true/g' /etc/containerd/config.toml
-      notify: Restart Containerd
-
-    - name: 14. Kubernetes GPG 키 추가
-      shell: |
-        curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.29/deb/Release.key | gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg --yes
-
-    - name: 15. Kubernetes 저장소 추가
-      shell: |
-        echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.29/deb/ /' | tee /etc/apt/sources.list.d/kubernetes.list
-
-    - name: 16. Kubeadm, Kubelet, Kubectl 설치 (v1.29)
+    - name: kubeadm / kubelet / kubectl 설치
       apt:
         name:
           - kubelet
           - kubeadm
           - kubectl
         state: present
-        update_cache: yes
 
-    - name: 17. 버전 고정 (자동 업데이트 방지)
-      shell: apt-mark hold kubelet kubeadm kubectl
+    - name: kubeadm / kubelet / kubectl 버전 고정
+      # apt upgrade 시 자동 업그레이드 방지
+      dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop:
+        - kubelet
+        - kubeadm
+        - kubectl
 
-  handlers:
-    - name: Restart Containerd
-      service:
-        name: containerd
-        state: restarted
 
-# 마스터 노드 초기화 (Master Only)
-
-- hosts: masters
-  become: yes
+# ────────────────────────────────────────────────────────────────────────────
+# Play 2. Master Node — kubeadm init
+# ────────────────────────────────────────────────────────────────────────────
+- name: Play 2 - Master Node kubeadm init
+  hosts: masters   # 인벤토리 그룹명 masters (복수)
+  become: true
   tasks:
-    - name: 18. 클러스터 초기화 (이미 초기화된 경우 건너뜀)
-      shell: kubeadm init --pod-network-cidr=192.168.0.0/16
+
+    - name: kubeadm init 실행
+      # --pod-network-cidr : Calico 기본값 192.168.0.0/16
+      # --cri-socket : Containerd 명시적 지정
+      command: >
+        kubeadm init
+        --pod-network-cidr=192.168.0.0/16
+        --cri-socket unix:///var/run/containerd/containerd.sock
       args:
-        creates: /etc/kubernetes/admin.conf # 이 파일이 있으면 실행 안 함 (멱등성)
-      register: kubeadm_init_output
+        creates: /etc/kubernetes/admin.conf
 
-    - name: 19. kubectl 설정 (root 계정용)
-      shell: |
-        mkdir -p $HOME/.kube
-        cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
-        chown $(id -u):$(id -g) $HOME/.kube/config
-
-    - name: 20. CNI (Calico) 설치
-      shell: kubectl apply -f https://docs.projectcalico.org/manifests/calico.yaml
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
-      when: kubeadm_init_output.changed # init이 실행되었을 때만 실행
-
-    - name: 21. 워커 노드 조인 명령어 생성 및 저장
-      shell: kubeadm token create --print-join-command
-      register: join_command_output
-
-    - name: 22. 조인 명령어를 변수에 담기 (메모리 저장)
-      add_host:
-        name: "K8S_TOKEN_HOLDER"
-        join_cmd: "{{ join_command_output.stdout }}"
-
-# 워커 노드 연결 (Workers Only)
-
-- hosts: workers
-  become: yes
-  tasks:
-    - name: 23. 클러스터 조인 (마스터에서 받아온 명령어로 실행)
-      shell: "{{ hostvars['K8S_TOKEN_HOLDER']['join_cmd'] }}"
-      args:
-        creates: /etc/kubernetes/kubelet.conf # 이미 조인된 경우 건너뜀
-
-# master node 부가 기능 설치(helm, csi driver)
-
-- hosts: masters
-  become: yes
-  tasks:
-    - name: 24. Helm 설치 (패키지 매니저)
-      block:
-        - name: Helm 다운로드 및 설치
-          shell: |
-            curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
-          args:
-            creates: /usr/local/bin/helm # Helm 바이너리가 있으면 건너뜀 (멱등성)
-      when: ansible_facts['os_family'] == "Debian" # Ubuntu 계열에서만 실행
-
-    - name: 25. EBS CSI Driver 설치용 디렉토리 생성
+    - name: kubectl 설정 디렉토리 생성
       file:
-        path: /etc/kubernetes/addons
+        path: /root/.kube
         state: directory
-        mode: "0755"
+        mode: '0755'
 
-    - name: 26. EBS CSI Driver 설치 (Storage Class)
-      shell: |
-        kubectl apply -k "github.com/kubernetes-sigs/aws-ebs-csi-driver/deploy/kubernetes/overlays/stable/?ref=v1.29.1"
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
-      args:
-        creates: /etc/kubernetes/addons/ebs-csi-driver-installed # 이 파일이 존재하면 건너뜀
-      register: ebs_csi_install
-
-    - name: 27. EBS CSI Driver 설치 확인용 파일 생성
-      file:
-        path: /etc/kubernetes/addons/ebs-csi-driver-installed
-        state: touch
-        mode: "0644"
-      when: ebs_csi_install.changed
-
-    - name: 28. Custom StorageClass YAML 파일 생성 (Master Node에 복사)
+    - name: admin.conf 복사 (kubectl 인증 설정)
       copy:
-        dest: /tmp/fast-sc.yaml
-        content: |
-          apiVersion: storage.k8s.io/v1
-          kind: StorageClass
-          metadata:
-            name: fast-ebs-gp3 
-          provisioner: ebs.csi.aws.com
-          parameters:
-            type: gp3
-            fsType: ext4
-          reclaimPolicy: Retain
-          allowVolumeExpansion: true
-          volumeBindingMode: WaitForFirstConsumer
+        src: /etc/kubernetes/admin.conf
+        dest: /root/.kube/config
+        remote_src: yes
+        owner: root
+        group: root
+        mode: '0600'
 
-    - name: 29. Custom StorageClass (fast-ebs-gp3) 배포
-      shell: kubectl apply -f /tmp/fast-sc.yaml
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
+    - name: join 명령어 생성
+      # Worker/Mgmt Node가 클러스터에 합류할 때 사용하는 명령어
+      command: kubeadm token create --print-join-command
+      register: join_command
+
+    - name: join 명령어를 hostvars에 저장 (Play 3에서 참조)
+      set_fact:
+        kubeadm_join_command: "{{ join_command.stdout }}"
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# Play 3. Worker / Mgmt Node — kubeadm join
+# ────────────────────────────────────────────────────────────────────────────
+- name: Play 3 - Worker / Mgmt Node join
+  hosts: workers:mgmt
+  become: true
+  tasks:
+
+    - name: kubeadm join 실행
+      # groups['masters'][0] : 인벤토리 그룹명 masters (복수)
+      command: "{{ hostvars[groups['masters'][0]]['kubeadm_join_command'] }}"
       args:
-        creates: /etc/kubernetes/addons/fast-ebs-gp3-sc # 이미 생성되었을 경우 건너뛰기
-      register: custom_sc_install
+        creates: /etc/kubernetes/kubelet.conf
 
-    - name: 30. Custom StorageClass 설치 확인용 파일 생성
-      file:
-        path: /etc/kubernetes/addons/fast-ebs-gp3-sc
-        state: touch
-        mode: "0644"
-      when: custom_sc_install.changed
+
+# ────────────────────────────────────────────────────────────────────────────
+# Play 4. Master — Node Label / Taint / CNI / Add-on 설치
+# ────────────────────────────────────────────────────────────────────────────
+- name: Play 4 - Post Setup (Label / Taint / CNI / Add-on)
+  hosts: masters   # 인벤토리 그룹명 masters (복수)
+  become: true
+  tasks:
+
+    # ── Calico CNI 설치 (Node Ready 대기 전에 먼저 설치해야 함) ─────────────
+
+    - name: Calico CNI 설치
+      command: kubectl apply -f https://docs.projectcalico.org/manifests/calico.yaml
+
+    - name: Calico Pod Running 대기 (최대 5분)
+      command: kubectl get pods -n kube-system -l k8s-app=calico-node
+      register: calico_status
+      until: "'0/1' not in calico_status.stdout"
+      retries: 30
+      delay: 10
+
+    # ── 전체 Node Ready 대기 (CNI 설치 후) ──────────────────────────────────
+
+    - name: 전체 Node Ready 대기 (최대 3분)
+      command: kubectl get nodes
+      register: nodes_status
+      # 'Ready'는 'NotReady'에도 포함되므로 NotReady 유무로만 판단
+      until: "'NotReady' not in nodes_status.stdout"
+      retries: 18
+      delay: 10
+
+    # ── Node Label 설정 ──────────────────────────────────────────────────────
+
+    - name: Worker Node role Label 추가
+      command: >
+        kubectl label node {{ hostvars[item]['ansible_hostname'] }}
+        node-role.kubernetes.io/worker=worker --overwrite
+      loop: "{{ groups['workers'] }}"
+      ignore_errors: yes
+
+    - name: Worker Node AZ zone Label 추가
+      # ansible_hostname: Play 1에서 gather_facts로 수집된 실제 노드명 (ip-10-x-x-x)
+      command: >
+        kubectl label node {{ hostvars[item.host]['ansible_hostname'] }}
+        topology.kubernetes.io/zone={{ item.zone }} --overwrite
+      loop:
+        - { host: "worker-01", zone: "ap-northeast-2a" }
+        - { host: "worker-02", zone: "ap-northeast-2c" }
+        - { host: "worker-03", zone: "ap-northeast-2d" }
+      ignore_errors: yes
+
+    - name: Mgmt Node role Label 추가
+      command: >
+        kubectl label node {{ hostvars['mgmt-node']['ansible_hostname'] }}
+        node-role.kubernetes.io/mgmt=mgmt
+        role=mgmt
+        --overwrite
+      ignore_errors: yes
+
+    # ── Mgmt Node Taint 설정 ─────────────────────────────────────────────────
+
+    - name: Mgmt Node Taint 적용 (NoSchedule)
+      # Jenkins/ArgoCD 외 Pod는 이 Node에 스케줄 불가
+      command: >
+        kubectl taint node {{ hostvars['mgmt-node']['ansible_hostname'] }}
+        role=mgmt:NoSchedule --overwrite
+      ignore_errors: yes
+
+    # ── EBS CSI Driver 설치 ──────────────────────────────────────────────────
+
+    - name: EBS CSI Driver 설치
+      # PVC가 AWS EBS를 자동 프로비저닝하기 위해 필수
+      command: >
+        kubectl apply -k
+        "github.com/kubernetes-sigs/aws-ebs-csi-driver/deploy/kubernetes/overlays/stable/?ref=v1.17.0"
+
+    # ── Metrics Server 설치 ──────────────────────────────────────────────────
+
+    - name: Metrics Server 설치
+      # HPA가 CPU/Memory 사용량을 읽기 위해 필수
+      command: >
+        kubectl apply -f
+        https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+
+    - name: Metrics Server TLS 검증 비활성화 패치
+      # kubeadm 환경에서 kubelet 인증서 검증 오류 방지
+      command: >
+        kubectl patch deployment metrics-server -n kube-system --type='json'
+        -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+
+    # ── StorageClass 생성 ────────────────────────────────────────────────────
+
+    - name: fast-ebs-gp3 StorageClass 생성
+      shell: |
+        kubectl apply -f - <<'EOF'
+        apiVersion: storage.k8s.io/v1
+        kind: StorageClass
+        metadata:
+          name: fast-ebs-gp3
+        provisioner: ebs.csi.aws.com
+        parameters:
+          type: gp3
+          fsType: ext4
+        reclaimPolicy: Retain
+        volumeBindingMode: WaitForFirstConsumer
+        allowVolumeExpansion: true
+        EOF
+
+    # ── Namespace 생성 ───────────────────────────────────────────────────────
+
+    - name: Namespace 생성
+      shell: kubectl create namespace {{ item }} --dry-run=client -o yaml | kubectl apply -f -
+      loop:
+        - app
+        - jenkins
+        - argocd
+        - monitoring
+        - logging
+
+    # ── 최종 검증 ────────────────────────────────────────────────────────────
+
+    - name: 최종 검증 - Node 상태
+      command: kubectl get nodes
+      register: final_nodes
+
+    - name: 최종 검증 - 출력
+      debug:
+        msg: "{{ final_nodes.stdout_lines }}"

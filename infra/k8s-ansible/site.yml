@@ -1,0 +1,11 @@
+# k8s 클러스터 전체 자동화 마스터 플레이북
+# 실행: ansible-playbook site.yml
+#
+# Step 1: 로컬 ~/.ssh/config 업데이트 (bastion ProxyJump 설정)
+# Step 2: 모든 노드에 k8s 설치 및 클러스터 구성
+
+- name: Step 1 - 로컬 SSH config 업데이트
+  import_playbook: setup-local.yml
+
+- name: Step 2 - K8s 클러스터 설치 및 구성
+  import_playbook: k8s-setup.yml

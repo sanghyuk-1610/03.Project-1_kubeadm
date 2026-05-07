@@ -9,3 +9,6 @@ terraform.tfstate.d/
 
 # macOS
 .DS_Store
+
+# Ansible - terraform apply로 자동 생성되는 파일
+infra/k8s-ansible/inventory/hosts.ini
