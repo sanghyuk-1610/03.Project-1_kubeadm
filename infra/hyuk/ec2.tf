@@ -34,7 +34,7 @@ module "worker_ec2" {
     idx => subnet_id
   }
 
-  instance_name = format("worker-%s", each.key)
+  instance_name = format("worker-%s", each.key + 1)
   ami_id        = data.aws_ami.ubuntu.id
   instance_type = "t3.large"
   subnet_id     = each.value
