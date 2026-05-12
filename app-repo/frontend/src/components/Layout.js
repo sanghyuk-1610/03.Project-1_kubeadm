@@ -1,12 +1,27 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 
 const NAV = [
-  { path: '/app/architecture', icon: '⬡', label: 'Architecture' },
-  { path: '/app/k8s',          icon: '◎', label: 'K8s Features' },
-  { path: '/app/data',         icon: '⬙', label: 'Data Layer' },
-  { path: '/app/cicd',         icon: '⟳', label: 'CI/CD Pipeline' },
+  { path: '/app/overview',     icon: '⬡', label: 'Overview',       sub: 'System Dashboard' },
+  { path: '/app/architecture', icon: '◈', label: 'Architecture',   sub: 'Infra · K8s · App · CI/CD' },
+  { path: '/app/k8s',          icon: '◎', label: 'K8s Features',   sub: 'HPA · Probe · Self-Healing' },
+  { path: '/app/data',         icon: '⬙', label: 'Data Layer',     sub: 'MySQL · Redis Cache' },
+  { path: '/app/cicd',         icon: '⟳', label: 'CI/CD Pipeline', sub: 'Jenkins · ArgoCD' },
 ];
+
+function Clock() {
+  const [time, setTime] = useState(new Date());
+  useEffect(() => { const t = setInterval(() => setTime(new Date()), 1000); return () => clearInterval(t); }, []);
+  const pad = n => String(n).padStart(2, '0');
+  return (
+    <div style={{ fontFamily: 'var(--mono)', fontSize: '.82rem', fontWeight: 600, color: 'var(--text)', letterSpacing: '.04em' }}>
+      {pad(time.getHours())}:{pad(time.getMinutes())}:{pad(time.getSeconds())}
+      <span style={{ fontSize: '.58rem', color: 'var(--text3)', marginLeft: '.5rem', fontWeight: 400 }}>
+        {time.toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' })}
+      </span>
+    </div>
+  );
+}
 
 export default function Layout() {
   const navigate = useNavigate();
@@ -18,112 +33,128 @@ export default function Layout() {
   };
 
   return (
-    <div style={styles.root}>
-      {/* Sidebar */}
-      <aside style={styles.sidebar}>
+    <div style={s.root}>
+      <aside style={s.sidebar}>
         {/* Logo */}
-        <div style={styles.logo}>
-          <span style={styles.logoIcon}>◈</span>
+        <div style={s.logo}>
+          <div style={s.logoIcon}>◈</div>
           <div>
-            <div style={styles.logoTitle}>INFRA DEMO</div>
-            <div style={styles.logoSub}>v1.0.0 · hyuk-1610</div>
+            <div style={s.logoName}>INFRA DEMO</div>
+            <div style={s.logoSub}>Enterprise DevOps</div>
           </div>
         </div>
 
-        {/* Visitor info */}
-        <div style={styles.visitorBox}>
-          <div style={styles.visitorLabel}>// VISITOR</div>
-          <div style={styles.visitorName}>{visitor.name || 'Guest'}</div>
-          <div style={styles.visitorPurpose}>{visitor.purpose || ''}</div>
+        {/* Clock + Visitor */}
+        <div style={s.infoBox}>
+          <Clock />
+          <div style={s.divider} />
+          <div style={s.visitorLabel}>방문자</div>
+          <div style={s.visitorName}>{visitor.name || 'Guest'}</div>
+          {visitor.purpose && <div style={s.visitorPurpose}>{visitor.purpose}</div>}
         </div>
 
         {/* Nav */}
-        <nav style={styles.nav}>
-          {NAV.map(({ path, icon, label }) => (
-            <NavLink
-              key={path} to={path}
-              style={({ isActive }) => ({
-                ...styles.navItem,
-                ...(isActive ? styles.navItemActive : {}),
-              })}
-            >
-              <span style={styles.navIcon}>{icon}</span>
-              <span>{label}</span>
+        <nav style={s.nav}>
+          {NAV.map(({ path, icon, label, sub }) => (
+            <NavLink key={path} to={path}
+              style={({ isActive }) => ({ ...s.navItem, ...(isActive ? s.navActive : {}) })}>
+              <span style={s.navIcon}>{icon}</span>
+              <div>
+                <div style={s.navLabel}>{label}</div>
+                <div style={s.navSub}>{sub}</div>
+              </div>
             </NavLink>
           ))}
         </nav>
 
         {/* Footer */}
-        <div style={styles.sidebarFooter}>
-          <div style={styles.statusDot}>
-            <span style={{...styles.dot, background: 'var(--success)'}} className="dot-pulse" />
-            <span style={styles.statusText}>Cluster Online</span>
+        <div style={s.footer}>
+          <div style={s.infraInfo}>
+            <div style={s.infraRow}><span style={s.infraDot} />ap-northeast-2 · 3 AZs</div>
+            <div style={s.infraRow}><span style={s.infraDot} />K8s v1.30 · Calico</div>
+            <div style={s.infraRow}><span style={s.infraDot} />Jenkins + ArgoCD</div>
           </div>
-          <button style={styles.logoutBtn} onClick={handleLogout}>← 나가기</button>
+          <div style={s.statusRow}>
+            <span className="dot-pulse" style={s.onlineDot} />
+            <span style={s.onlineText}>Cluster Online</span>
+          </div>
+          <button style={s.logoutBtn} onClick={handleLogout}
+            onMouseEnter={e => { e.target.style.borderColor = 'var(--border2)'; e.target.style.color = 'var(--text)'; }}
+            onMouseLeave={e => { e.target.style.borderColor = 'var(--border)'; e.target.style.color = 'var(--text2)'; }}>
+            나가기
+          </button>
         </div>
       </aside>
 
-      {/* Main */}
-      <main style={styles.main}>
+      <main style={s.main}>
         <Outlet />
       </main>
     </div>
   );
 }
 
-const styles = {
+const s = {
   root: { display: 'flex', minHeight: '100vh', background: 'var(--bg)' },
   sidebar: {
-    width: '220px', minWidth: '220px',
-    background: 'var(--bg2)',
+    width: '236px', minWidth: '236px',
+    background: 'var(--surface)',
     borderRight: '1px solid var(--border)',
     display: 'flex', flexDirection: 'column',
-    padding: '1.5rem 0',
+    position: 'sticky', top: 0, height: '100vh', overflowY: 'auto',
+    boxShadow: '1px 0 8px rgba(0,0,0,.04)',
   },
   logo: {
-    display: 'flex', alignItems: 'center', gap: '0.75rem',
-    padding: '0 1.25rem 1.5rem',
+    display: 'flex', alignItems: 'center', gap: '.75rem',
+    padding: '1.25rem 1.25rem 1.1rem',
     borderBottom: '1px solid var(--border)',
+    background: 'linear-gradient(135deg, rgba(37,99,235,.04) 0%, rgba(37,99,235,.0) 100%)',
   },
   logoIcon: { fontSize: '1.4rem', color: 'var(--accent)' },
-  logoTitle: { fontFamily: 'var(--mono)', fontSize: '0.75rem', letterSpacing: '0.2em', color: 'var(--accent)' },
-  logoSub: { fontFamily: 'var(--mono)', fontSize: '0.6rem', color: 'var(--text2)', marginTop: '2px' },
-  visitorBox: {
-    padding: '1rem 1.25rem',
+  logoName: { fontSize: '.72rem', fontWeight: 800, letterSpacing: '.14em', color: 'var(--accent)' },
+  logoSub:  { fontSize: '.6rem', color: 'var(--text3)', marginTop: '2px', fontWeight: 500 },
+  infoBox: {
+    padding: '.9rem 1.25rem',
     borderBottom: '1px solid var(--border)',
+    background: '#fafbfd',
   },
-  visitorLabel: { fontFamily: 'var(--mono)', fontSize: '0.6rem', color: 'var(--accent)', letterSpacing: '0.15em', marginBottom: '0.3rem' },
-  visitorName: { fontSize: '0.9rem', fontWeight: 700, color: 'var(--text)' },
-  visitorPurpose: { fontSize: '0.7rem', color: 'var(--text2)', marginTop: '2px' },
-  nav: { flex: 1, padding: '1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' },
+  divider: { height: '1px', background: 'var(--border)', margin: '.65rem 0' },
+  visitorLabel: { fontSize: '.6rem', fontWeight: 700, color: 'var(--text3)', letterSpacing: '.1em', textTransform: 'uppercase', marginBottom: '.25rem' },
+  visitorName:  { fontSize: '.9rem', fontWeight: 800, color: 'var(--text)' },
+  visitorPurpose: { fontSize: '.68rem', color: 'var(--text2)', marginTop: '2px' },
+  nav: { flex: 1, padding: '.8rem .65rem', display: 'flex', flexDirection: 'column', gap: '.15rem' },
   navItem: {
-    display: 'flex', alignItems: 'center', gap: '0.6rem',
-    padding: '0.65rem 0.75rem',
-    borderRadius: '8px',
-    color: 'var(--text2)',
-    textDecoration: 'none',
-    fontSize: '0.85rem',
-    transition: 'all 0.15s',
-    fontWeight: 600,
+    display: 'flex', alignItems: 'center', gap: '.7rem',
+    padding: '.65rem .85rem', borderRadius: '9px',
+    color: 'var(--text2)', textDecoration: 'none',
+    transition: 'all .15s', borderLeft: '3px solid transparent',
   },
-  navItemActive: {
-    background: 'rgba(0,102,255,0.12)',
-    color: 'var(--text)',
-    borderLeft: '2px solid var(--accent2)',
+  navActive: {
+    background: 'rgba(37,99,235,.08)',
+    color: 'var(--accent)',
+    borderLeftColor: 'var(--accent)',
+    boxShadow: 'inset 0 0 0 1px rgba(37,99,235,.1)',
   },
-  navIcon: { fontSize: '1rem', width: '20px', textAlign: 'center' },
-  sidebarFooter: {
-    padding: '1rem 1.25rem',
+  navIcon:  { fontSize: '1rem', width: '20px', textAlign: 'center', flexShrink: 0 },
+  navLabel: { fontSize: '.84rem', fontWeight: 700, lineHeight: 1.3 },
+  navSub:   { fontSize: '.6rem', color: 'var(--text3)', lineHeight: 1.3, marginTop: '1px' },
+  footer: {
+    padding: '.9rem 1.25rem',
     borderTop: '1px solid var(--border)',
-    display: 'flex', flexDirection: 'column', gap: '0.75rem',
+    display: 'flex', flexDirection: 'column', gap: '.6rem',
+    background: '#fafbfd',
   },
-  statusDot: { display: 'flex', alignItems: 'center', gap: '0.4rem' },
-  dot: { width: '6px', height: '6px', borderRadius: '50%', display: 'inline-block' },
-  statusText: { fontFamily: 'var(--mono)', fontSize: '0.65rem', color: 'var(--text2)' },
+  infraInfo: { display: 'flex', flexDirection: 'column', gap: '.22rem' },
+  infraRow:  { display: 'flex', alignItems: 'center', gap: '.45rem', fontSize: '.65rem', color: 'var(--text3)' },
+  infraDot:  { width: '5px', height: '5px', borderRadius: '50%', background: 'var(--border2)', flexShrink: 0 },
+  statusRow: { display: 'flex', alignItems: 'center', gap: '.4rem' },
+  onlineDot: { width: '6px', height: '6px', borderRadius: '50%', background: 'var(--success)', display: 'inline-block', flexShrink: 0 },
+  onlineText: { fontSize: '.65rem', color: 'var(--success)', fontWeight: 700 },
   logoutBtn: {
-    background: 'transparent', border: 'none',
-    color: 'var(--text2)', fontSize: '0.7rem',
-    fontFamily: 'var(--mono)', cursor: 'pointer', textAlign: 'left',
+    background: 'transparent', border: '1px solid var(--border)',
+    borderRadius: '7px', padding: '.38rem .8rem',
+    color: 'var(--text2)', fontSize: '.7rem',
+    cursor: 'pointer', textAlign: 'left',
+    transition: 'all .15s', fontFamily: 'var(--sans)', fontWeight: 500,
   },
-  main: { flex: 1, padding: '2rem', overflowY: 'auto' },
+  main: { flex: 1, padding: '2rem 2.25rem', overflowY: 'auto', minWidth: 0, background: 'var(--bg)' },
 };

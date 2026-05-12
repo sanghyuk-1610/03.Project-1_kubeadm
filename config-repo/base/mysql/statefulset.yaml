@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-headless
+  namespace: app
+  labels:
+    app: mysql
+spec:
+  # Headless Service : ClusterIP 없음
+  # Pod DNS 직접 제공 → mysql-0.mysql-headless.app.svc.cluster.local
+  clusterIP: None
+  selector:
+    app: mysql
+  ports:
+    - port: 3306
+      name: mysql
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: app
+spec:
+  serviceName: "mysql-headless"
+  # replicas:1 → 복제 구성 없이 단순화 (데이터 불일치 방지)
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+        role: db
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+              name: mysql
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: root-password
+            - name: MYSQL_DATABASE
+              value: "demodb"
+            - name: MYSQL_USER
+              value: "demo"
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: password
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+          # TCP Socket Probe : MySQL 포트 열림 여부로 Health 판단
+          livenessProbe:
+            tcpSocket:
+              port: 3306
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            tcpSocket:
+              port: 3306
+            periodSeconds: 10
+  # VolumeClaimTemplate : StatefulSet Pod마다 고유 PVC 자동 생성
+  # mysql-data-mysql-0 PVC → fast-ebs-gp3 StorageClass → EBS 자동 프로비저닝
+  volumeClaimTemplates:
+    - metadata:
+        name: mysql-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: fast-ebs-gp3
+        resources:
+          requests:
+            storage: 20Gi

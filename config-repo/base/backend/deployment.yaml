@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      # RBAC에서 생성할 ServiceAccount
+      # K8s API 조회 권한 (Demo Dashboard - Node/Pod/HPA 조회)
+      serviceAccountName: backend-sa
+      containers:
+        - name: backend
+          image: 159607424416.dkr.ecr.ap-northeast-2.amazonaws.com/backend:latest
+          ports:
+            - containerPort: 8080
+          env:
+            # prod 프로파일 → application-prod.yml 적용
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod"
+            # MySQL 접속 정보
+            - name: DB_HOST
+              value: "mysql-0.mysql-headless.app.svc.cluster.local"
+            - name: DB_NAME
+              value: "demodb"
+            - name: DB_USER
+              value: "demo"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: password
+            # Redis StatefulSet Headless Service DNS
+            - name: REDIS_HOST
+              value: "redis-0.redis-headless.app.svc.cluster.local"
+            # Jenkins / ArgoCD API 연동 (CI/CD 페이지용)
+            # 내부 URL : Backend Pod → Jenkins/ArgoCD Pod (API 호출용)
+            - name: JENKINS_URL
+              value: "http://jenkins.jenkins.svc.cluster.local:8080"
+            - name: JENKINS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: jenkins-secret
+                  key: token
+            - name: ARGOCD_URL
+              value: "http://argocd-server.argocd.svc.cluster.local"
+            - name: ARGOCD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: argocd-secret
+                  key: token
+            # 외부 URL : 브라우저에서 사용자가 클릭하는 링크용
+            - name: JENKINS_EXTERNAL_URL
+              value: "https://jenkins.hyuk-1610.com"
+            - name: ARGOCD_EXTERNAL_URL
+              value: "https://argocd.hyuk-1610.com"
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+          # Startup : Spring Boot JVM 기동 시간 확보
+          # 10s * 12 = 최대 120초 대기 → 이후 Liveness 시작
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 12
+          # Liveness : 실패 시 Pod 재시작 (데드락, 무한루프 감지)
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 0
+            periodSeconds: 10
+          # Readiness : 실패 시 Service Endpoint에서 제거
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: backend

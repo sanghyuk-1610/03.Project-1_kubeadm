@@ -1,179 +1,255 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { getHpa, getPods, startLoad, stopLoad, getLoadStatus,
+import { getHpa, getPods, getNodes, startLoad, stopLoad, getLoadStatus,
          setLivenessFail, setLivenessPass, setReadinessFail,
          setReadinessPass, getProbeStatus, deletePod } from '../api';
 
-export default function K8sFeatures() {
-  const [hpa, setHpa] = useState(null);
-  const [pods, setPods] = useState([]);
-  const [loadRunning, setLoadRunning] = useState(false);
-  const [probeStatus, setProbeStatus] = useState({ livenessFailMode: false, readinessFailMode: false });
-  const [result, setResult] = useState({});
-  const [loading, setLoading] = useState({});
-
-  const setLoad = (key, val) => setLoading(p => ({ ...p, [key]: val }));
-  const setRes = (key, val) => setResult(p => ({ ...p, [key]: val }));
-
-  const refresh = useCallback(async () => {
-    try {
-      const [h, p, l, pr] = await Promise.all([getHpa(), getPods('app'), getLoadStatus(), getProbeStatus()]);
-      setHpa(h.data); setPods(p.data);
-      setLoadRunning(l.data.running); setProbeStatus(pr.data);
-    } catch {}
-  }, []);
-
-  useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t); }, [refresh]);
-
-  const act = async (key, fn, successMsg) => {
-    setLoad(key, true); setRes(key, '');
-    try {
-      const res = await fn();
-      setRes(key, { ok: true, msg: res.data?.message || successMsg });
-    } catch (e) {
-      setRes(key, { ok: false, msg: e.message });
-    } finally { setLoad(key, false); refresh(); }
-  };
-
+/* ── CPU Gauge ──────────────────────────────────────────── */
+function CpuGauge({ percent = 0, target = 60 }) {
+  const r = 50, cx = 60, cy = 60;
+  const circ = 2 * Math.PI * r;
+  const color = percent > target ? 'var(--danger)' : percent > target * 0.7 ? 'var(--warning)' : 'var(--success)';
   return (
-    <div>
-      <div style={styles.pageHeader}>
-        <div style={styles.pageTitle}>K8s Features</div>
-        <div style={styles.pageDesc}>HPA · Probe · Self-Healing 직접 테스트</div>
-      </div>
-
-      {/* HPA */}
-      <div className="card" style={{ marginBottom: '1rem' }}>
-        <div className="card-title">⚡ HPA — Horizontal Pod Autoscaler</div>
-        {hpa && (
-          <div style={styles.hpaGrid}>
-            <div style={styles.statBox}>
-              <div style={styles.statLabel}>CURRENT REPLICAS</div>
-              <div className="stat-number">{hpa.currentReplicas}</div>
-            </div>
-            <div style={styles.statBox}>
-              <div style={styles.statLabel}>MAX REPLICAS</div>
-              <div className="stat-number" style={{ color: 'var(--text2)' }}>{hpa.maxReplicas}</div>
-            </div>
-            <div style={styles.statBox}>
-              <div style={styles.statLabel}>CPU USAGE</div>
-              <div className="stat-number" style={{ color: hpa.currentCpuPercent > 60 ? 'var(--danger)' : 'var(--success)' }}>
-                {hpa.currentCpuPercent}%
-              </div>
-            </div>
-            <div style={styles.statBox}>
-              <div style={styles.statLabel}>TARGET</div>
-              <div className="stat-number" style={{ color: 'var(--text2)' }}>{hpa.targetCpuPercent}%</div>
-            </div>
-          </div>
-        )}
-        <div style={{ marginTop: '1rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <button className="btn btn-danger" disabled={loadRunning || loading.load}
-            onClick={() => act('load', startLoad, '부하 발생 시작')}>
-            {loading.load ? <span className="spinner" /> : '🔥'} 부하 발생
-          </button>
-          <button className="btn btn-success" disabled={!loadRunning || loading.stopLoad}
-            onClick={() => act('stopLoad', stopLoad, '부하 중단')}>
-            ■ 부하 중단
-          </button>
-          <span style={styles.hint}>부하 발생 후 CPU {hpa?.targetCpuPercent || 60}% 초과 시 자동 스케일 아웃</span>
-        </div>
-        {result.load && <div className={`result-box ${result.load.ok ? 'success' : 'error'}`}>{result.load.msg}</div>}
-        {result.stopLoad && <div className={`result-box ${result.stopLoad.ok ? 'success' : 'error'}`}>{result.stopLoad.msg}</div>}
-      </div>
-
-      {/* Probe */}
-      <div className="card" style={{ marginBottom: '1rem' }}>
-        <div className="card-title">💊 Probe 테스트</div>
-        <div className="grid-2">
-          {/* Liveness */}
-          <div style={styles.probeBox}>
-            <div style={styles.probeHeader}>
-              <span>Liveness Probe</span>
-              <span className={`badge ${probeStatus.livenessFailMode ? 'badge-danger' : 'badge-success'}`}>
-                {probeStatus.livenessFailMode ? 'FAIL MODE' : 'HEALTHY'}
-              </span>
-            </div>
-            <p style={styles.probeDesc}>실패 유발 시 K8s가 Pod를 재시작합니다. /healthz → 500 반환</p>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <button className="btn btn-danger" onClick={() => act('lf', setLivenessFail)}
-                disabled={loading.lf}>실패 유발</button>
-              <button className="btn btn-success" onClick={() => act('lp', setLivenessPass)}
-                disabled={loading.lp}>정상 복구</button>
-            </div>
-          </div>
-          {/* Readiness */}
-          <div style={styles.probeBox}>
-            <div style={styles.probeHeader}>
-              <span>Readiness Probe</span>
-              <span className={`badge ${probeStatus.readinessFailMode ? 'badge-warning' : 'badge-success'}`}>
-                {probeStatus.readinessFailMode ? 'NOT READY' : 'READY'}
-              </span>
-            </div>
-            <p style={styles.probeDesc}>실패 유발 시 Endpoint에서 제거되어 트래픽이 차단됩니다.</p>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <button className="btn btn-danger" onClick={() => act('rf', setReadinessFail)}
-                disabled={loading.rf}>실패 유발</button>
-              <button className="btn btn-success" onClick={() => act('rp', setReadinessPass)}
-                disabled={loading.rp}>정상 복구</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Self-Healing */}
-      <div className="card" style={{ marginBottom: '1rem' }}>
-        <div className="card-title">🔁 Self-Healing — Pod 강제 삭제</div>
-        <p style={{ color: 'var(--text2)', fontSize: '0.85rem', marginBottom: '1rem' }}>
-          Pod를 강제 삭제하면 ReplicaSet이 자동으로 새 Pod를 생성합니다.
-        </p>
-        <div style={styles.podList}>
-          {pods.filter(p => p.name.startsWith('backend') || p.name.startsWith('frontend')).map(pod => (
-            <div key={pod.name} style={styles.podRow}>
-              <span className="mono" style={{ fontSize: '0.8rem', color: 'var(--text2)' }}>{pod.name}</span>
-              <span className={`badge ${pod.status === 'Running' ? 'badge-success' : 'badge-warning'}`}>{pod.status}</span>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text2)' }}>{pod.nodeName}</span>
-              <button className="btn btn-danger" style={{ padding: '0.25rem 0.6rem', fontSize: '0.7rem' }}
-                onClick={() => act(`del_${pod.name}`, () => deletePod(pod.namespace, pod.name))}>
-                삭제
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* All Pods */}
-      <div className="card">
-        <div className="card-title">◎ Pod 현황 (app namespace)</div>
-        <div style={styles.podList}>
-          {pods.map(pod => (
-            <div key={pod.name} style={styles.podRow}>
-              <span className="mono" style={{ fontSize: '0.8rem' }}>{pod.name}</span>
-              <span className={`badge ${pod.status === 'Running' ? 'badge-success' : 'badge-warning'}`}>{pod.status}</span>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text2)' }}>{pod.nodeName}</span>
-              <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--text2)' }}>{pod.podIP}</span>
-            </div>
-          ))}
-        </div>
+    <div style={{ position: 'relative', width: '120px', height: '120px' }}>
+      <svg width="120" height="120" style={{ transform: 'rotate(-90deg)' }}>
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke="var(--border)" strokeWidth="7" />
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke={color}
+          strokeWidth="7" strokeDasharray={`${circ * (percent / 100)} ${circ}`}
+          strokeLinecap="round" style={{ transition: 'stroke-dasharray .5s ease, stroke .3s' }} />
+      </svg>
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ fontFamily: 'var(--mono)', fontSize: '1.25rem', fontWeight: 800, color, lineHeight: 1 }}>{percent}%</div>
+        <div style={{ fontFamily: 'var(--mono)', fontSize: '.52rem', color: 'var(--text2)', marginTop: '2px' }}>CPU</div>
       </div>
     </div>
   );
 }
 
-const styles = {
-  pageHeader: { marginBottom: '1.5rem' },
-  pageTitle: { fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.3rem' },
-  pageDesc: { color: 'var(--text2)', fontSize: '0.85rem' },
-  hpaGrid: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem' },
-  statBox: { background: 'var(--bg2)', borderRadius: '8px', padding: '1rem', textAlign: 'center' },
-  statLabel: { fontFamily: 'var(--mono)', fontSize: '0.6rem', color: 'var(--text2)', letterSpacing: '0.1em', marginBottom: '0.5rem' },
-  hint: { color: 'var(--text2)', fontSize: '0.75rem', fontFamily: 'var(--mono)', alignSelf: 'center' },
-  probeBox: { background: 'var(--bg2)', borderRadius: '10px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' },
-  probeHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 700 },
-  probeDesc: { color: 'var(--text2)', fontSize: '0.8rem', lineHeight: 1.5 },
-  podList: { display: 'flex', flexDirection: 'column', gap: '0.5rem' },
-  podRow: {
-    display: 'grid', gridTemplateColumns: '1fr auto auto auto',
-    alignItems: 'center', gap: '0.75rem',
-    background: 'var(--bg2)', borderRadius: '8px', padding: '0.6rem 0.75rem',
-  },
-};
+/* ── Replica Bar ────────────────────────────────────────── */
+function ReplicaBar({ current = 0, max = 10 }) {
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: '.25rem', flexWrap: 'wrap', marginBottom: '.3rem' }}>
+        {Array.from({ length: max }).map((_, i) => (
+          <div key={i} style={{
+            width: '16px', height: '16px', borderRadius: '3px',
+            background: i < current ? 'var(--accent)' : 'var(--border)',
+            border: `1px solid ${i < current ? 'var(--border2)' : 'var(--border)'}`,
+            transition: 'background .3s',
+          }} />
+        ))}
+      </div>
+      <div style={{ fontFamily: 'var(--mono)', fontSize: '.6rem', color: 'var(--text2)' }}>
+        {current} / {max} replicas
+      </div>
+    </div>
+  );
+}
+
+/* ── Pod Card ───────────────────────────────────────────── */
+function PodCard({ pod, onDelete, deleting }) {
+  const running = pod.status === 'Running';
+  const isApp = pod.name.startsWith('backend') || pod.name.startsWith('frontend');
+  return (
+    <div style={{ background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '10px', padding: '.75rem', display: 'flex', flexDirection: 'column', gap: '.3rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
+        <span className="dot-pulse" style={{ width: '6px', height: '6px', borderRadius: '50%', background: running ? 'var(--success)' : 'var(--warning)', display: 'inline-block', flexShrink: 0 }} />
+        <span className={`badge ${running ? 'badge-success' : 'badge-warning'}`}>{pod.status}</span>
+      </div>
+      <div style={{ fontFamily: 'var(--mono)', fontSize: '.63rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={pod.name}>{pod.name}</div>
+      {[['Node', pod.nodeName], ['IP', pod.podIP]].map(([k, v]) => (
+        <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: '.3rem' }}>
+          <span style={{ fontFamily: 'var(--mono)', fontSize: '.57rem', color: 'var(--text2)' }}>{k}</span>
+          <span style={{ fontFamily: 'var(--mono)', fontSize: '.57rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '120px' }}>{v}</span>
+        </div>
+      ))}
+      {isApp && (
+        <button className="btn btn-danger" style={{ marginTop: '.3rem', padding: '.22rem .5rem', fontSize: '.6rem', width: '100%', justifyContent: 'center' }}
+          disabled={deleting} onClick={() => onDelete(pod.namespace, pod.name)}>
+          {deleting ? <><span className="spinner" /> 삭제 중</> : '✕ 삭제'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* ── Probe Card ─────────────────────────────────────────── */
+function ProbeCard({ title, failMode, endpoint, description, onFail, onPass, loading }) {
+  return (
+    <div style={{ background: 'var(--bg2)', border: `1px solid ${failMode ? 'rgba(239,68,68,.3)' : 'var(--border)'}`, borderRadius: '12px', padding: '1.1rem', transition: 'border-color .2s' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.6rem' }}>
+        <div style={{ fontWeight: 700, fontSize: '.88rem' }}>{title}</div>
+        <span className={`badge ${failMode ? 'badge-danger' : 'badge-success'}`}>{failMode ? 'FAIL MODE' : 'HEALTHY'}</span>
+      </div>
+      <div style={{ fontFamily: 'var(--mono)', fontSize: '.63rem', color: 'var(--text2)', marginBottom: '.3rem' }}>{endpoint}</div>
+      <div style={{ fontFamily: 'var(--mono)', fontSize: '.65rem', color: 'var(--text2)', lineHeight: 1.7, marginBottom: '.85rem', whiteSpace: 'pre-line' }}>{description}</div>
+      <div style={{ display: 'flex', gap: '.5rem' }}>
+        <button className="btn btn-danger" style={{ flex: 1, justifyContent: 'center' }} onClick={onFail} disabled={loading}>
+          {loading ? <span className="spinner" /> : '⚡'} 실패 유발
+        </button>
+        <button className="btn btn-success" style={{ flex: 1, justifyContent: 'center' }} onClick={onPass} disabled={loading}>
+          ✓ 정상 복구
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ── Main ───────────────────────────────────────────────── */
+export default function K8sFeatures() {
+  const [hpa, setHpa]         = useState(null);
+  const [pods, setPods]       = useState([]);
+  const [nodes, setNodes]     = useState([]);
+  const [loadRunning, setLoad]  = useState(false);
+  const [probeStatus, setProbe] = useState({ livenessFailMode: false, readinessFailMode: false });
+  const [result, setResult]   = useState({});
+  const [loading, setLoading] = useState({});
+  const [deletingPod, setDeleting] = useState(null);
+
+  const setL = (k, v) => setLoading(p => ({ ...p, [k]: v }));
+  const setR = (k, v) => setResult(p => ({ ...p, [k]: v }));
+
+  const refresh = useCallback(async () => {
+    try {
+      const [h, p, n, l, pr] = await Promise.all([getHpa(), getPods('app'), getNodes(), getLoadStatus(), getProbeStatus()]);
+      setHpa(h.data); setPods(p.data); setNodes(n.data);
+      setLoad(l.data.running); setProbe(pr.data);
+    } catch {}
+  }, []);
+
+  useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t); }, [refresh]);
+
+  const act = async (key, fn, msg) => {
+    setL(key, true); setR(key, '');
+    try {
+      const res = await fn();
+      setR(key, { ok: true, msg: res.data?.message || msg });
+    } catch (e) { setR(key, { ok: false, msg: e.message }); }
+    finally { setL(key, false); refresh(); }
+  };
+
+  const handleDelete = async (ns, name) => {
+    setDeleting(name);
+    try {
+      const res = await deletePod(ns, name);
+      setR('delete', { ok: true, msg: res.data?.message || `${name} 삭제됨. ReplicaSet이 새 Pod를 생성합니다.` });
+    } catch (e) { setR('delete', { ok: false, msg: e.message }); }
+    finally { setDeleting(null); setTimeout(refresh, 1500); }
+  };
+
+  const cpu = hpa?.currentCpuPercent || 0;
+
+  return (
+    <div>
+      <div className="page-header">
+        <div className="page-title">K8s Features</div>
+        <div className="page-desc">HPA · Probe · Self-Healing 직접 테스트 · 5초 자동 갱신</div>
+      </div>
+
+      {/* HPA */}
+      <div className="card" style={{ marginBottom: '1rem' }}>
+        <div className="card-title">HPA — Horizontal Pod Autoscaler</div>
+        <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '.4rem' }}>
+            <CpuGauge percent={cpu} target={hpa?.targetCpuPercent || 60} />
+            <div style={{ fontFamily: 'var(--mono)', fontSize: '.58rem', color: 'var(--text2)' }}>Target: {hpa?.targetCpuPercent || 60}%</div>
+          </div>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '.75rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '.75rem' }}>
+              {[
+                { label: 'CURRENT REPLICAS', value: hpa?.currentReplicas ?? '—' },
+                { label: 'MIN REPLICAS', value: hpa?.minReplicas ?? 2 },
+                { label: 'MAX REPLICAS', value: hpa?.maxReplicas ?? 10 },
+              ].map(s => (
+                <div key={s.label} style={{ background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '8px', padding: '.85rem', textAlign: 'center' }}>
+                  <div style={{ fontFamily: 'var(--mono)', fontSize: '.54rem', color: 'var(--text2)', letterSpacing: '.1em', marginBottom: '.35rem' }}>{s.label}</div>
+                  <div style={{ fontFamily: 'var(--mono)', fontSize: '1.5rem', fontWeight: 800, color: 'var(--accent)' }}>{s.value}</div>
+                </div>
+              ))}
+            </div>
+            <ReplicaBar current={hpa?.currentReplicas || 0} max={hpa?.maxReplicas || 10} />
+            <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <button className="btn btn-danger" disabled={loadRunning || loading.load} onClick={() => act('load', startLoad, '부하 발생 시작')}>
+                {loading.load ? <span className="spinner" /> : '↑'} 부하 발생
+              </button>
+              <button className="btn btn-success" disabled={!loadRunning || loading.stop} onClick={() => act('stop', stopLoad, '부하 중단')}>
+                ■ 부하 중단
+              </button>
+              <span style={{ fontFamily: 'var(--mono)', fontSize: '.65rem', color: loadRunning ? 'var(--warning)' : 'var(--text2)' }}>
+                {loadRunning ? '부하 발생 중 — CPU 임계치 초과 시 Scale Out' : `CPU ${hpa?.targetCpuPercent || 60}% 초과 시 자동 Scale Out`}
+              </span>
+            </div>
+            {result.load && <div className={`result-box ${result.load.ok ? 'success' : 'error'}`}>{result.load.msg}</div>}
+            {result.stop && <div className={`result-box ${result.stop.ok ? 'success' : 'error'}`}>{result.stop.msg}</div>}
+          </div>
+        </div>
+      </div>
+
+      {/* Probe Tests */}
+      <div className="card" style={{ marginBottom: '1rem' }}>
+        <div className="card-title">PROBE TEST</div>
+        <div className="grid-2" style={{ gap: '1rem' }}>
+          <ProbeCard
+            title="Liveness Probe"
+            failMode={probeStatus.livenessFailMode}
+            endpoint="GET /healthz  →  200 정상 / 500 실패"
+            description={`실패 유발 시 K8s가 컨테이너를 재시작합니다.\ninitialDelay: 0s  period: 10s  failureThreshold: 3`}
+            loading={loading.lf || loading.lp}
+            onFail={() => act('lf', setLivenessFail)}
+            onPass={() => act('lp', setLivenessPass)}
+          />
+          <ProbeCard
+            title="Readiness Probe"
+            failMode={probeStatus.readinessFailMode}
+            endpoint="GET /readyz  →  200 정상 / 503 실패"
+            description={`실패 유발 시 Endpoint에서 제거됩니다.\n트래픽이 차단되며 기존 Pod로 라우팅됩니다. period: 5s`}
+            loading={loading.rf || loading.rp}
+            onFail={() => act('rf', setReadinessFail)}
+            onPass={() => act('rp', setReadinessPass)}
+          />
+        </div>
+      </div>
+
+      {/* Self Healing */}
+      <div className="card" style={{ marginBottom: '1rem' }}>
+        <div className="card-title">SELF-HEALING — Pod 강제 삭제</div>
+        <div style={{ fontFamily: 'var(--mono)', fontSize: '.7rem', color: 'var(--text2)', marginBottom: '.85rem', lineHeight: 1.7 }}>
+          Pod를 삭제하면 ReplicaSet이 즉시 새 Pod를 생성합니다. 약 5~10초 후 새로운 Pod 이름이 나타납니다.
+        </div>
+        {result.delete && <div className={`result-box ${result.delete.ok ? 'success' : 'error'}`} style={{ marginBottom: '.75rem' }}>{result.delete.msg}</div>}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: '.65rem' }}>
+          {pods.map(pod => (
+            <PodCard key={pod.name} pod={pod} onDelete={handleDelete} deleting={deletingPod === pod.name} />
+          ))}
+          {pods.length === 0 && (
+            <div style={{ gridColumn: '1/-1', textAlign: 'center', fontFamily: 'var(--mono)', fontSize: '.73rem', color: 'var(--text2)', padding: '1.5rem' }}>로딩 중...</div>
+          )}
+        </div>
+      </div>
+
+      {/* Node Status */}
+      <div className="card">
+        <div className="card-title">NODE STATUS</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '.65rem' }}>
+          {nodes.map(node => {
+            const ready = node.status === 'Ready';
+            return (
+              <div key={node.name} style={{ background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '9px', padding: '.75rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.35rem' }}>
+                  <span style={{ fontWeight: 700, fontSize: '.78rem' }}>{node.name}</span>
+                  <span className={`badge ${ready ? 'badge-success' : 'badge-danger'}`}>{node.status}</span>
+                </div>
+                <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap' }}>
+                  {node.role && <span className="badge badge-info">{node.role}</span>}
+                  {node.instanceType && <span style={{ fontFamily: 'var(--mono)', fontSize: '.57rem', color: 'var(--text2)' }}>{node.instanceType}</span>}
+                </div>
+              </div>
+            );
+          })}
+          {nodes.length === 0 && (
+            <div style={{ gridColumn: '1/-1', textAlign: 'center', fontFamily: 'var(--mono)', fontSize: '.73rem', color: 'var(--text2)', padding: '1rem' }}>로딩 중...</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

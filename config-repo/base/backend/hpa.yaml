@@ -1,0 +1,26 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: backend-hpa
+  namespace: app
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: backend
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          # CPU Request 대비 60% 초과 시 스케일 아웃
+          # Metrics Server가 수집한 값 기준
+          averageUtilization: 60
+  behavior:
+    scaleDown:
+      # Scale Down은 5분간 관망 후 진행
+      # 일시적 트래픽 감소에 즉각 반응하지 않도록 (Thrashing 방지)
+      stabilizationWindowSeconds: 300

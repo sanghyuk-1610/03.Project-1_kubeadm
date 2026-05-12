@@ -1,0 +1,12 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend-pdb
+  namespace: app
+spec:
+  # replicas:2 기준 → 배포/점검 중 최대 1개만 동시 종료 허용
+  # 최소 1개는 항상 Running 보장 (Zero-Downtime)
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: frontend

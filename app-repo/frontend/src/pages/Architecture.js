@@ -1,144 +1,677 @@
 import React, { useState } from 'react';
 
-const INFRA = [
-  { id: 'alb',     label: 'ALB',          icon: '⚖',  color: '#ff9500', desc: 'Application Load Balancer (Internet-facing)\nHTTPS 443 → 경로/Host 기반 라우팅\nWeb(30080) / API(30081) / Jenkins / ArgoCD / Grafana / Kibana' },
-  { id: 'bastion', label: 'Bastion Host', icon: '🛡',  color: '#0af',    desc: 'Public Subnet / t3.micro\n관리자 IP에서만 SSH 접근 허용\nMaster/Worker Node로의 SSH ProxyJump 경유지' },
-  { id: 'master',  label: 'K8s Master',  icon: '◉',   color: '#0066ff', desc: 'Private Subnet / t3.large\nControl Plane: API Server, etcd, Controller Manager, Scheduler\nkubeadm init으로 구성' },
-  { id: 'worker',  label: 'Worker × 3',  icon: '◎',   color: '#00d4ff', desc: 'Private Subnet / t3.large × 3 (AZ 분산)\nFrontend, Backend, MySQL, Redis Pod 실행\nTopology Spread로 AZ별 균등 분산' },
-  { id: 'mgmt',    label: 'Mgmt Node',   icon: '⬡',   color: '#a855f7', desc: 'Private Subnet / t3.large\nTaint: role=mgmt:NoSchedule\nJenkins, ArgoCD Pod 전용 노드' },
-  { id: 'nat',     label: 'NAT GW × 3', icon: '⇄',   color: '#34d399', desc: 'Public Subnet / AZ당 1개\nPrivate Subnet → 인터넷 아웃바운드\nAZ 장애 격리를 위해 분리 구성' },
-];
+/* ─── Spec Data ──────────────────────────────────────────── */
+const DETAILS = {
+  internet: {
+    title: 'Internet / End Users', icon: '🌐',
+    tags: [{ l: 'Client', c: 'badge-info' }, { l: 'HTTPS', c: 'badge-info' }],
+    desc: '최종 사용자가 브라우저를 통해 접근하는 진입점. Route53이 도메인을 ALB로 라우팅하며, ACM 인증서로 TLS 종료.',
+    specs: [
+      ['DNS', 'Route53 — hyuk-1610.com'],
+      ['Protocol', 'HTTPS (ACM Certificate)'],
+      ['Entry Point', 'ALB (internet-facing)'],
+      ['CDN', 'ALB 직접 연결 (CloudFront 없음)'],
+      ['Region', 'ap-northeast-2 (Seoul)'],
+    ],
+  },
+  alb: {
+    title: 'Application Load Balancer', icon: '⚡',
+    tags: [{ l: 'AWS ALB', c: 'badge-warning' }, { l: 'Layer 7', c: 'badge-info' }],
+    desc: '단일 ALB에서 Path 기반 라우팅으로 Frontend + Backend를 분기 처리. HTTP → HTTPS 강제 리다이렉트.',
+    specs: [
+      ['Scheme', 'internet-facing'],
+      ['AZs', 'ap-northeast-2a / 2b / 2c'],
+      ['Listener :80', 'HTTP → HTTPS :443 (301 Redirect)'],
+      ['Listener :443', 'ACM TLS 인증서 적용'],
+      ['Rule 1', '/api/** → backend (NodePort 30081)'],
+      ['Rule 2', '/* → frontend (NodePort 30080)'],
+      ['Health Check', '/healthz · interval 30s · threshold 2'],
+      ['SG Inbound', '0.0.0.0/0 → :80, :443'],
+      ['SG Outbound', '10.0.0.0/16 → :30080, :30081'],
+    ],
+  },
+  master: {
+    title: 'Master Node — Control Plane', icon: '◈',
+    tags: [{ l: 'Kubernetes', c: 'badge-purple' }, { l: 'Control Plane', c: 'badge-info' }],
+    desc: 'kubeadm으로 구성된 단일 Control Plane. etcd는 Master 로컬에 단일 인스턴스로 운영.',
+    specs: [
+      ['Instance', 't3.medium — 2 vCPU / 4 GB RAM'],
+      ['Private IP', '10.0.1.10'],
+      ['Subnet', '10.0.1.0/24 — ap-northeast-2a'],
+      ['kube-apiserver', ':6443 (TLS) — REST API'],
+      ['etcd', ':2379/:2380 — 클러스터 상태 저장소'],
+      ['Scheduler', 'Pod 배치 노드 결정'],
+      ['Ctrl Manager', 'ReplicaSet · HPA · Node 감시'],
+      ['CNI', 'Calico — Pod CIDR 192.168.0.0/16'],
+      ['Service CIDR', '10.96.0.0/12'],
+    ],
+  },
+  worker1: {
+    title: 'Worker Node 1 — ap-northeast-2a', icon: '▣',
+    tags: [{ l: 'Worker', c: 'badge-info' }, { l: 'AZ-a', c: 'badge-purple' }],
+    desc: 'TopologySpreadConstraints 설정으로 Frontend Pod가 이 노드에 분산 배치.',
+    specs: [
+      ['Instance', 't3.medium — 2 vCPU / 4 GB RAM'],
+      ['Private IP', '10.0.10.11'],
+      ['AZ', 'ap-northeast-2a'],
+      ['Subnet', '10.0.10.0/24'],
+      ['NodePort', ':30080 (frontend), :30081 (backend)'],
+      ['Running Pods', 'frontend-deployment-*, backend-deployment-*'],
+      ['CRI', 'containerd 1.6'],
+      ['kubelet', ':10250'],
+    ],
+  },
+  worker2: {
+    title: 'Worker Node 2 — ap-northeast-2b', icon: '▣',
+    tags: [{ l: 'Worker', c: 'badge-info' }, { l: 'AZ-b', c: 'badge-purple' }],
+    desc: 'Backend HPA Scale-Out 발생 시 가용 노드. PodAntiAffinity로 분산 배치 보장.',
+    specs: [
+      ['Instance', 't3.medium — 2 vCPU / 4 GB RAM'],
+      ['Private IP', '10.0.20.11'],
+      ['AZ', 'ap-northeast-2b'],
+      ['Subnet', '10.0.20.0/24'],
+      ['NodePort', ':30080 (frontend), :30081 (backend)'],
+      ['Running Pods', 'frontend-deployment-*, backend-deployment-*'],
+      ['CRI', 'containerd 1.6'],
+      ['kubelet', ':10250'],
+    ],
+  },
+  worker3: {
+    title: 'Worker Node 3 — ap-northeast-2c', icon: '▣',
+    tags: [{ l: 'Worker', c: 'badge-info' }, { l: 'AZ-c', c: 'badge-purple' }],
+    desc: 'Backend 전용 노드. HPA 최대 10 replicas 시 이 노드까지 확장.',
+    specs: [
+      ['Instance', 't3.medium — 2 vCPU / 4 GB RAM'],
+      ['Private IP', '10.0.30.11'],
+      ['AZ', 'ap-northeast-2c'],
+      ['Subnet', '10.0.30.0/24'],
+      ['NodePort', ':30081 (backend only)'],
+      ['Running Pods', 'backend-deployment-* (HPA 확장 시)'],
+      ['CRI', 'containerd 1.6'],
+      ['kubelet', ':10250'],
+    ],
+  },
+  frontend: {
+    title: 'Frontend — React + Nginx', icon: '◻',
+    tags: [{ l: 'Deployment', c: 'badge-info' }, { l: 'NodePort :30080', c: 'badge-orange' }],
+    desc: 'nginx:alpine 기반 멀티스테이지 빌드. /api/** 요청은 proxy_pass로 Backend Service로 전달.',
+    specs: [
+      ['Image', '{ECR}/frontend:{GIT_SHA}'],
+      ['Replicas', '2 (고정) — TopologySpreadConstraints'],
+      ['Port', 'containerPort :80 → Service NodePort :30080'],
+      ['Service', 'NodePort (ClusterIP + 외부 노출)'],
+      ['CPU Req / Limit', '100m / 200m'],
+      ['Mem Req / Limit', '128Mi / 256Mi'],
+      ['Liveness', '/healthz · period 10s · failThreshold 3'],
+      ['Readiness', '/readyz · period 5s · failThreshold 2'],
+      ['Nginx Proxy', '/api/** → proxy_pass http://backend-svc:8080'],
+    ],
+  },
+  backend: {
+    title: 'Backend API — Spring Boot', icon: '◼',
+    tags: [{ l: 'Deployment', c: 'badge-info' }, { l: 'HPA 2~10', c: 'badge-success' }, { l: 'NodePort :30081', c: 'badge-orange' }],
+    desc: 'CPU 60% 초과 시 HPA가 자동 Scale-Out. MySQL Write/Read, Redis 캐시 레이어 연동.',
+    specs: [
+      ['Image', '{ECR}/backend:{GIT_SHA}'],
+      ['Replicas', '2 (min) ~ 10 (max) — HPA'],
+      ['HPA Metric', 'CPU utilization target 60%'],
+      ['Port', 'containerPort :8080 → Service NodePort :30081'],
+      ['Service', 'NodePort (ClusterIP + 외부 노출)'],
+      ['CPU Req / Limit', '200m / 500m'],
+      ['Mem Req / Limit', '256Mi / 512Mi'],
+      ['Liveness', '/actuator/health · period 15s'],
+      ['Topology', 'TopologySpreadConstraints maxSkew:1'],
+    ],
+  },
+  mysql: {
+    title: 'MySQL 8.0 — StatefulSet', icon: '🗄',
+    tags: [{ l: 'StatefulSet', c: 'badge-warning' }, { l: 'EBS gp3 20Gi', c: 'badge-info' }],
+    desc: 'Headless Service로 Pod 직접 DNS 접근. 영구 데이터는 EBS gp3에 PVC로 마운트.',
+    specs: [
+      ['Service Type', 'Headless (ClusterIP: None)'],
+      ['DNS', 'mysql-0.mysql.app.svc.cluster.local'],
+      ['Port', ':3306'],
+      ['Storage', 'EBS gp3 20Gi — EBS CSI Driver'],
+      ['PVC', 'mysql-data-mysql-0'],
+      ['Database', 'infra_demo (visitors, orders 테이블)'],
+      ['CPU Req / Limit', '200m / 500m'],
+      ['Mem Req / Limit', '256Mi / 512Mi'],
+      ['Init SQL', 'ConfigMap mount → initdb.sql'],
+    ],
+  },
+  redis: {
+    title: 'Redis 7 — StatefulSet', icon: '⚡',
+    tags: [{ l: 'StatefulSet', c: 'badge-warning' }, { l: 'Cache', c: 'badge-success' }, { l: 'EBS gp3 5Gi', c: 'badge-info' }],
+    desc: '캐시 HIT 시 MySQL 조회 없이 메모리 응답. MISS 시 DB 조회 후 캐시 저장 (TTL 60s).',
+    specs: [
+      ['Service Type', 'Headless (ClusterIP: None)'],
+      ['DNS', 'redis-0.redis.app.svc.cluster.local'],
+      ['Port', ':6379'],
+      ['Storage', 'EBS gp3 5Gi'],
+      ['PVC', 'redis-data-redis-0'],
+      ['Cache TTL', '60초 (visitors, orders)'],
+      ['Mode', 'Standalone'],
+      ['Eviction', 'allkeys-lru'],
+      ['Max Memory', '256mb'],
+    ],
+  },
+  jenkins: {
+    title: 'Jenkins CI', icon: '⚙',
+    tags: [{ l: 'CI', c: 'badge-warning' }, { l: 'EC2 t3.medium', c: 'badge-info' }],
+    desc: 'GitHub Webhook으로 자동 트리거. 빌드 → 테스트 → ECR 푸시 → Config Repo 태그 업데이트.',
+    specs: [
+      ['URL', 'jenkins.hyuk-1610.com'],
+      ['Host', 'EC2 t3.medium — 관리 노드 (별도 인스턴스)'],
+      ['Private IP', '10.0.1.20'],
+      ['Trigger', 'GitHub Webhook — push to main'],
+      ['Stage 1', 'Checkout — git clone App Repo'],
+      ['Stage 2', 'Build — mvn clean package'],
+      ['Stage 3', 'Test — mvn test'],
+      ['Stage 4', 'Docker Build — multi-stage Dockerfile'],
+      ['Stage 5', 'ECR Push — tag: {GIT_SHA} + latest'],
+      ['Stage 6', 'kustomize edit set image → git push Config Repo'],
+    ],
+  },
+  ecr: {
+    title: 'Amazon ECR', icon: '🐳',
+    tags: [{ l: 'AWS ECR', c: 'badge-warning' }, { l: 'Private Registry', c: 'badge-info' }],
+    desc: '프라이빗 컨테이너 레지스트리. Jenkins → push, K8s Worker Node → pull.',
+    specs: [
+      ['Region', 'ap-northeast-2'],
+      ['Registry URL', '{ACCOUNT_ID}.dkr.ecr.ap-northeast-2.amazonaws.com'],
+      ['Repos', 'infra-demo/backend, infra-demo/frontend'],
+      ['Image Tag', '{GIT_COMMIT_SHA_8} + latest'],
+      ['Auth (Push)', 'IAM Role — EC2 Instance Profile (Jenkins)'],
+      ['Auth (Pull)', 'K8s imagePullSecret (aws-ecr-cred)'],
+      ['Lifecycle', '최근 10개 이미지 유지'],
+      ['Scan', 'ECR Basic Scan on push'],
+    ],
+  },
+  configrepo: {
+    title: 'Config Repository', icon: '📄',
+    tags: [{ l: 'GitHub', c: 'badge-info' }, { l: 'Kustomize', c: 'badge-purple' }],
+    desc: 'App Repo와 Config Repo 분리 (GitOps 원칙). Jenkins가 이미지 태그 업데이트 → ArgoCD가 감지 후 자동 배포.',
+    specs: [
+      ['Purpose', 'K8s manifest 전용 — App Repo와 완전 분리'],
+      ['Tool', 'Kustomize — base + overlays/prod'],
+      ['Auto Update', 'Jenkins: kustomize edit set image → git push'],
+      ['Tracked Files', 'kustomization.yaml (image tag 버전 관리)'],
+      ['ArgoCD Watch', '3분 polling + GitHub Webhook'],
+      ['Branch', 'main'],
+    ],
+  },
+  argocd: {
+    title: 'ArgoCD — GitOps CD', icon: '⟳',
+    tags: [{ l: 'CD', c: 'badge-success' }, { l: 'GitOps', c: 'badge-purple' }],
+    desc: 'Config Repo 변경 감지 후 Kubernetes 자동 배포. Drift 발생 시 selfHeal로 자동 복구.',
+    specs: [
+      ['URL', 'argocd.hyuk-1610.com'],
+      ['Host', 'Kubernetes argocd namespace'],
+      ['Sync Policy', 'automated — prune:true, selfHeal:true'],
+      ['Source', 'Config Repo — overlays/prod'],
+      ['Target Cluster', 'in-cluster (kubernetes.default.svc)'],
+      ['Target Namespace', 'app'],
+      ['Strategy', 'Kubernetes Rolling Update'],
+      ['Poll Interval', '3분 (+ GitHub Webhook)'],
+    ],
+  },
+  developer: {
+    title: 'Developer', icon: '👨‍💻',
+    tags: [{ l: 'Source', c: 'badge-info' }],
+    desc: '코드 변경 후 GitHub App Repo에 push. Webhook으로 Jenkins CI 파이프라인이 자동 트리거.',
+    specs: [
+      ['Workflow', 'git commit → git push → CI/CD 자동화'],
+      ['Tools', 'VS Code, IntelliJ IDEA'],
+      ['CI Trigger', 'GitHub Webhook → Jenkins /github-webhook/'],
+      ['Monitoring', 'Jenkins URL, ArgoCD URL 대시보드 확인'],
+      ['Config Access', 'Config Repo 직접 수정 가능 (수동 배포)'],
+    ],
+  },
+  github: {
+    title: 'GitHub — App Repository', icon: '🐙',
+    tags: [{ l: 'Source Control', c: 'badge-info' }],
+    desc: '애플리케이션 코드 저장소. Dockerfile, Jenkinsfile 포함. Config Repo와 완전 분리.',
+    specs: [
+      ['Contents', 'frontend/src, backend/src, Dockerfile, Jenkinsfile'],
+      ['Branch', 'main (default)'],
+      ['Webhook', 'Jenkins CI 트리거 — POST /github-webhook/'],
+      ['Separation', 'App Repo (코드) / Config Repo (manifest) 분리'],
+    ],
+  },
+  k8sdeploy: {
+    title: 'Kubernetes — Rolling Update 배포', icon: '☸',
+    tags: [{ l: 'Kubernetes', c: 'badge-purple' }, { l: 'Rolling Update', c: 'badge-success' }],
+    desc: 'ArgoCD가 Config Repo의 이미지 태그 변경을 감지하여 Kubernetes에 Rolling Update 배포.',
+    specs: [
+      ['Strategy', 'RollingUpdate — maxSurge:1, maxUnavailable:0'],
+      ['Namespace', 'app'],
+      ['Targets', 'frontend Deployment + backend Deployment'],
+      ['ArgoCD', 'Sync 완료 후 Health 상태 확인'],
+      ['Zero Downtime', '구 Pod → 신 Pod 순차 교체'],
+      ['Rollback', 'ArgoCD 이전 revision으로 즉시 롤백 가능'],
+    ],
+  },
+};
 
-const K8S = [
-  { id: 'frontend', label: 'Frontend',    icon: '◧', color: '#00d4ff', desc: 'React + Nginx Container\nDeployment Replicas: 2\nNodePort 30080 → ALB TG-Web' },
-  { id: 'backend',  label: 'Backend API', icon: '◨', color: '#0066ff', desc: 'Spring Boot (Java 17)\nDeployment Replicas: 2\nHPA: CPU 60% → maxReplicas 10\nNodePort 30081 → ALB TG-API' },
-  { id: 'mysql',    label: 'MySQL',       icon: '◫', color: '#f59e0b', desc: 'MySQL 8.0 / StatefulSet Replicas: 1\nHeadless Service (DNS)\nEBS PVC 20Gi (Retain)' },
-  { id: 'redis',    label: 'Redis',       icon: '◪', color: '#ef4444', desc: 'Redis 7 / StatefulSet Replicas: 1\nHeadless Service (DNS)\nEBS PVC 5Gi (Retain)' },
-  { id: 'jenkins',  label: 'Jenkins',     icon: '⚙', color: '#a855f7', desc: 'Helm (jenkins/jenkins)\nMgmt Node 전용 (Taint/Toleration)\nNodePort 30001 → jenkins.hyuk-1610.com' },
-  { id: 'argocd',   label: 'ArgoCD',      icon: '⟳', color: '#ec4899', desc: 'Helm (argo/argo-cd)\nMgmt Node 전용 (Taint/Toleration)\nNodePort 30002 → argocd.hyuk-1610.com' },
-  { id: 'prom',     label: 'Prometheus',  icon: '◉', color: '#f97316', desc: 'kube-prometheus-stack (Helm)\nCluster 메트릭 수집\nNodePort 30090 → prometheus.hyuk-1610.com' },
-  { id: 'grafana',  label: 'Grafana',     icon: '▤', color: '#f97316', desc: 'kube-prometheus-stack 포함\n메트릭 시각화 대시보드\nNodePort 30300 → grafana.hyuk-1610.com' },
-  { id: 'es',       label: 'Elasticsearch',icon:'⬡', color: '#10b981', desc: 'Helm (elastic/elasticsearch)\nStatefulSet Replicas: 2\nEBS PVC 30Gi / 로그 저장소' },
-  { id: 'kibana',   label: 'Kibana',      icon: '▣', color: '#10b981', desc: 'Helm (elastic/kibana)\n로그 시각화 대시보드\nNodePort 30561 → kibana.hyuk-1610.com' },
-];
-
-function InfoCard({ item, onClose }) {
+/* ─── Arrows ─────────────────────────────────────────────── */
+function VArrow({ num }) {
   return (
-    <div style={styles.infoCard}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-        <span style={{ color: item.color, fontSize: '1.2rem' }}>{item.icon} {item.label}</span>
-        <button onClick={onClose} style={styles.closeBtn}>✕</button>
+    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', padding:'4px 0', gap:'2px' }}>
+      <div style={{ width:'2px', height:'20px', background:'#94a3b8' }} />
+      <div style={{ width:0, height:0, borderLeft:'5px solid transparent', borderRight:'5px solid transparent', borderTop:'7px solid #94a3b8' }} />
+      {num != null && (
+        <div style={{ marginTop:'3px', width:'22px', height:'22px', background:'#f97316', color:'#fff', borderRadius:'50%', fontSize:'0.62rem', fontWeight:800, display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 2px 6px rgba(249,115,22,.4)' }}>{num}</div>
+      )}
+    </div>
+  );
+}
+function HArrow({ num }) {
+  return (
+    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:'3px', padding:'0 2px', alignSelf:'center' }}>
+      {num != null && (
+        <div style={{ width:'20px', height:'20px', background:'#f97316', color:'#fff', borderRadius:'50%', fontSize:'0.6rem', fontWeight:800, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, boxShadow:'0 2px 6px rgba(249,115,22,.4)' }}>{num}</div>
+      )}
+      <div style={{ display:'flex', alignItems:'center' }}>
+        <div style={{ width:'22px', height:'2px', background:'#94a3b8' }} />
+        <div style={{ width:0, height:0, borderTop:'4px solid transparent', borderBottom:'4px solid transparent', borderLeft:'6px solid #94a3b8' }} />
       </div>
-      <pre style={styles.infoText}>{item.desc}</pre>
     </div>
   );
 }
 
-export default function Architecture() {
-  const [selected, setSelected] = useState(null);
+/* ─── Detail Panel ───────────────────────────────────────── */
+function DetailPanel({ detail, onClose }) {
+  return (
+    <div style={{ background:'#fff', border:'1.5px solid #e2e8f0', borderRadius:'14px', overflow:'hidden', position:'sticky', top:'1rem', animation:'slideIn .2s ease', boxShadow:'0 8px 24px rgba(0,0,0,.12)' }}>
+      <div style={{ padding:'1.25rem 1.4rem', borderBottom:'1px solid #e2e8f0', background:'#f8fafc' }}>
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'.75rem' }}>
+          <div style={{ display:'flex', alignItems:'center', gap:'.75rem' }}>
+            <span style={{ fontSize:'1.5rem', lineHeight:1 }}>{detail.icon}</span>
+            <div style={{ fontWeight:800, fontSize:'1.02rem', color:'#0f172a', lineHeight:1.25 }}>{detail.title}</div>
+          </div>
+          <button onClick={onClose} style={{ background:'transparent', border:'none', color:'#94a3b8', cursor:'pointer', fontSize:'1rem', padding:'.2rem .4rem', lineHeight:1, flexShrink:0, borderRadius:'6px' }}>✕</button>
+        </div>
+        <div style={{ display:'flex', gap:'.35rem', flexWrap:'wrap' }}>
+          {detail.tags.map(t => <span key={t.l} className={`badge ${t.c}`}>{t.l}</span>)}
+        </div>
+      </div>
+      <div style={{ padding:'1.1rem 1.4rem' }}>
+        {detail.desc && (
+          <div style={{ fontSize:'0.84rem', color:'#475569', lineHeight:1.85, marginBottom:'1rem', paddingBottom:'.9rem', borderBottom:'1px solid #e2e8f0' }}>
+            {detail.desc}
+          </div>
+        )}
+        <div style={{ display:'flex', flexDirection:'column' }}>
+          {detail.specs.map(([k, v], i) => (
+            <div key={i} style={{ display:'flex', gap:'.75rem', padding:'.45rem 0', borderBottom:i < detail.specs.length-1 ? '1px solid #f1f5f9' : 'none', alignItems:'flex-start' }}>
+              <span style={{ fontFamily:'var(--mono)', fontSize:'0.66rem', color:'#94a3b8', flexShrink:0, width:'100px', paddingTop:'1px', lineHeight:1.5 }}>{k}</span>
+              <span style={{ fontFamily:'var(--mono)', fontSize:'0.74rem', color:'#0f172a', flex:1, lineHeight:1.6 }}>{v}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+function EmptyPanel() {
+  return (
+    <div style={{ background:'#fff', border:'2px dashed #e2e8f0', borderRadius:'14px', padding:'3rem 2rem', textAlign:'center' }}>
+      <div style={{ fontSize:'2.2rem', color:'#cbd5e1', marginBottom:'.85rem' }}>◈</div>
+      <div style={{ fontSize:'0.85rem', fontWeight:700, color:'#94a3b8', marginBottom:'.4rem' }}>컴포넌트 선택</div>
+      <div style={{ fontSize:'0.75rem', color:'#cbd5e1', lineHeight:1.9 }}>다이어그램의 컴포넌트를 클릭하면<br />상세 스펙이 여기 표시됩니다</div>
+    </div>
+  );
+}
+
+/* ─── Diagram Components (Design 2) ──────────────────────── */
+function Sect({ title, subtitle, icon, headerColor, contentBg, borderColor, children, compact }) {
+  return (
+    <div style={{ background:'#fff', border:`2px solid ${borderColor}`, borderRadius:'12px', overflow:'hidden' }}>
+      <div style={{ background:headerColor, padding:compact ? '8px 14px' : '10px 16px', display:'flex', alignItems:'center', gap:'8px' }}>
+        {icon && <span style={{ fontSize:compact ? '1rem' : '1.1rem' }}>{icon}</span>}
+        <div style={{ flex:1 }}>
+          <div style={{ fontSize:compact ? '0.8rem' : '0.9rem', fontWeight:800, color:'#ffffff', letterSpacing:'0.01em' }}>{title}</div>
+          {subtitle && <div style={{ fontSize:'0.65rem', color:'rgba(255,255,255,0.78)', marginTop:'1px' }}>{subtitle}</div>}
+        </div>
+      </div>
+      <div style={{ padding:compact ? '0.65rem' : '1rem', background:contentBg }}>{children}</div>
+    </div>
+  );
+}
+
+function SvcNode({ id, icon, label, sub, selected, onSelect, iconBg='#dbeafe', accentColor='#2563eb' }) {
+  const a = selected === id;
+  return (
+    <div onClick={() => onSelect(a?null:id)} style={{ background:a?`${accentColor}0d`:'#fff', border:`1.5px solid ${a?accentColor:'#e2e8f0'}`, borderLeft:`4px solid ${accentColor}`, borderRadius:'8px', padding:'12px 10px', cursor:'pointer', display:'flex', flexDirection:'column', alignItems:'center', gap:'8px', textAlign:'center', transition:'all .15s', boxShadow:a?`0 0 0 3px ${accentColor}1a`:'0 1px 3px rgba(0,0,0,.06)', minWidth:'88px', flex:1 }}>
+      <div style={{ width:'48px', height:'48px', background:iconBg, borderRadius:'10px', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'1.4rem' }}>{icon}</div>
+      <div style={{ fontSize:'0.82rem', fontWeight:700, color:'#0f172a', lineHeight:1.2 }}>{label}</div>
+      {sub && <div style={{ fontSize:'0.68rem', color:'#64748b', lineHeight:1.35 }}>{sub}</div>}
+    </div>
+  );
+}
+
+function HNode({ id, icon, label, sub, selected, onSelect, iconBg='#dbeafe', accentColor='#2563eb', flex }) {
+  const a = selected === id;
+  return (
+    <div onClick={() => onSelect(a?null:id)} style={{ background:a?`${accentColor}0d`:'#fff', border:`1.5px solid ${a?accentColor:'#e2e8f0'}`, borderLeft:`4px solid ${accentColor}`, borderRadius:'8px', padding:'13px 16px', cursor:'pointer', display:'flex', alignItems:'center', gap:'13px', transition:'all .15s', boxShadow:a?`0 0 0 3px ${accentColor}1a`:'0 1px 3px rgba(0,0,0,.06)', flex:flex||undefined }}>
+      <div style={{ width:'44px', height:'44px', background:iconBg, borderRadius:'10px', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'1.3rem', flexShrink:0 }}>{icon}</div>
+      <div style={{ flex:1, minWidth:0 }}>
+        <div style={{ fontSize:'0.88rem', fontWeight:700, color:'#0f172a' }}>{label}</div>
+        {sub && <div style={{ fontSize:'0.72rem', color:'#64748b', marginTop:'3px', lineHeight:1.4 }}>{sub}</div>}
+      </div>
+      {a && <div style={{ width:'7px', height:'7px', borderRadius:'50%', background:accentColor, flexShrink:0 }} />}
+    </div>
+  );
+}
+
+function WorkerNode({ id, zone, ip, subnet, pods, selected, onSelect }) {
+  const a = selected === id;
+  return (
+    <div onClick={() => onSelect(a?null:id)} style={{ background:a?'#eff6ff':'#fff', border:`2px solid ${a?'#2563eb':'#93c5fd'}`, borderTop:`4px solid #1d4ed8`, borderRadius:'8px', padding:'10px', cursor:'pointer', transition:'all .15s', boxShadow:a?'0 0 0 3px rgba(37,99,235,.18)':'none' }}>
+      <div style={{ fontSize:'0.7rem', fontWeight:800, color:'#1d4ed8', marginBottom:'4px' }}>{zone}</div>
+      <div style={{ fontFamily:'var(--mono)', fontSize:'0.6rem', color:'#64748b', marginBottom:'6px', lineHeight:1.4 }}>{ip}<br />{subnet}</div>
+      {pods.map(p => (
+        <div key={p} style={{ fontSize:'0.62rem', color:'#374151', background:'#eff6ff', borderRadius:'4px', padding:'3px 6px', marginBottom:'3px', display:'flex', alignItems:'center', gap:'4px', fontWeight:500 }}>
+          <div style={{ width:'5px', height:'5px', borderRadius:'50%', background:'#16a34a', flexShrink:0 }} />
+          {p}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CNode({ id, icon, label, sub, selected, onSelect, accentColor='#2563eb', flex }) {
+  const a = selected === id;
+  return (
+    <div onClick={() => onSelect(a?null:id)} style={{ background:a?`${accentColor}0d`:'#fff', border:`1.5px solid ${a?accentColor:'#e2e8f0'}`, borderLeft:`3px solid ${accentColor}`, borderRadius:'7px', padding:'7px 11px', cursor:'pointer', display:'flex', alignItems:'center', gap:'7px', transition:'all .15s', flex:flex||undefined, boxShadow:a?`0 0 0 2px ${accentColor}22`:'0 1px 2px rgba(0,0,0,.05)' }}>
+      <span style={{ fontSize:'1rem', flexShrink:0 }}>{icon}</span>
+      <div style={{ minWidth:0 }}>
+        <div style={{ fontSize:'0.72rem', fontWeight:700, color:'#0f172a', whiteSpace:'nowrap' }}>{label}</div>
+        {sub && <div style={{ fontSize:'0.6rem', color:'#64748b', marginTop:'1px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{sub}</div>}
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TAB 1 — 전체 구조도
+═══════════════════════════════════════════════════════════ */
+function OverviewContent({ selected, onSelect }) {
+  const org='#ea580c', bl='#1d4ed8', gr='#15803d', am='#b45309', sky='#0369a1';
+  return (
+    <div style={{ display:'flex', flexDirection:'column', gap:'0' }}>
+      {/* AWS */}
+      <Sect title="AWS Infrastructure" subtitle="ap-northeast-2 · VPC 10.0.0.0/16" icon="☁" headerColor={org} contentBg="#fff7ed" borderColor={org} compact>
+        <div style={{ display:'flex', alignItems:'center', gap:'0', marginBottom:'0.5rem' }}>
+          <CNode id="internet" icon="🌐" label="End Users" sub="Route53 · HTTPS" selected={selected} onSelect={onSelect} accentColor={org} />
+          <HArrow num={1} />
+          <CNode id="alb" icon="⚡" label="ALB" sub=":80→HTTPS · path routing" selected={selected} onSelect={onSelect} accentColor={org} flex={1} />
+        </div>
+        <div style={{ display:'flex', justifyContent:'center', marginBottom:'0.4rem' }}><VArrow num={2} /></div>
+
+        {/* K8s */}
+        <Sect title="Kubernetes Cluster" subtitle="kubeadm v1.30 · Calico · Pod CIDR 192.168.0.0/16" icon="☸" headerColor={bl} contentBg="#eff6ff" borderColor={bl} compact>
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'0.4rem', marginBottom:'0.5rem' }}>
+            <CNode id="master" icon="◈" label="Control Plane" sub="10.0.1.10 · AZ-a" selected={selected} onSelect={onSelect} accentColor='#1e40af' />
+            <CNode id="frontend" icon="◻" label="Frontend × 2" sub="NodePort :30080" selected={selected} onSelect={onSelect} accentColor={bl} />
+            <CNode id="backend" icon="◼" label="Backend HPA" sub="2~10 pods · :30081" selected={selected} onSelect={onSelect} accentColor={bl} />
+          </div>
+          <div style={{ display:'flex', justifyContent:'center', marginBottom:'0.4rem' }}><VArrow num={3} /></div>
+          {/* Data */}
+          <Sect title="Data Layer" subtitle="StatefulSet · EBS CSI Driver" icon="🗄" headerColor={gr} contentBg="#f0fdf4" borderColor={gr} compact>
+            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.4rem' }}>
+              <CNode id="mysql" icon="🗄" label="MySQL 8.0" sub="Headless · :3306 · 20Gi" selected={selected} onSelect={onSelect} accentColor={gr} />
+              <CNode id="redis" icon="⚡" label="Redis 7" sub="Headless · :6379 · 5Gi" selected={selected} onSelect={onSelect} accentColor={gr} />
+            </div>
+          </Sect>
+        </Sect>
+      </Sect>
+
+      <div style={{ display:'flex', justifyContent:'center', padding:'2px 0' }}><VArrow /></div>
+
+      {/* CI/CD */}
+      <Sect title="배포 파이프라인" subtitle="GitOps · Jenkins CI + ArgoCD CD" icon="⚙" headerColor={am} contentBg="#fffbeb" borderColor={am} compact>
+        <div style={{ display:'flex', alignItems:'center', gap:'0', flexWrap:'nowrap', overflowX:'auto' }}>
+          {[
+            { id:'developer', icon:'👨‍💻', label:'Developer', color:sky },
+            null,
+            { id:'github', icon:'🐙', label:'GitHub', color:sky },
+            null,
+            { id:'jenkins', icon:'⚙', label:'Jenkins', color:am },
+            null,
+            { id:'ecr', icon:'🐳', label:'ECR', color:'#1d4ed8' },
+            null,
+            { id:'configrepo', icon:'📄', label:'Config Repo', color:'#6d28d9' },
+            null,
+            { id:'argocd', icon:'⟳', label:'ArgoCD', color:gr },
+          ].map((item, i) =>
+            item === null
+              ? <HArrow key={i} />
+              : <CNode key={item.id} id={item.id} icon={item.icon} label={item.label} selected={selected} onSelect={onSelect} accentColor={item.color} flex={1} />
+          )}
+        </div>
+      </Sect>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TAB 2 — 인프라 아키텍처 (상세)
+═══════════════════════════════════════════════════════════ */
+function InfraContent({ selected, onSelect }) {
+  const org='#ea580c', bl='#1d4ed8', gr='#15803d';
 
   return (
     <div>
-      <div style={styles.pageHeader}>
-        <div style={styles.pageTitle}>Architecture</div>
-        <div style={styles.pageDesc}>AWS 인프라 및 K8s 클러스터 구조 · 각 컴포넌트를 클릭하여 상세 정보 확인</div>
-      </div>
-
-      {selected && <InfoCard item={selected} onClose={() => setSelected(null)} />}
-
-      {/* AWS Infra */}
-      <div className="card" style={{ marginBottom: '1.5rem' }}>
-        <div className="card-title">⬡ AWS Infrastructure Layer</div>
-        <div style={styles.grid}>
-          {INFRA.map(item => (
-            <div
-              key={item.id}
-              style={{ ...styles.node, borderColor: item.color + '55', cursor: 'pointer' }}
-              onClick={() => setSelected(item)}
-            >
-              <span style={{ fontSize: '1.4rem' }}>{item.icon}</span>
-              <span style={{ color: item.color, fontWeight: 700, fontSize: '0.85rem' }}>{item.label}</span>
-            </div>
-          ))}
+      <Sect title="AWS Infrastructure" subtitle="ap-northeast-2 · VPC CIDR: 10.0.0.0/16 · 3 AZs" icon="☁" headerColor={org} contentBg="#fff7ed" borderColor={org}>
+        {/* Internet → ALB */}
+        <div style={{ display:'flex', alignItems:'center', gap:'0', marginBottom:'0.75rem' }}>
+          <SvcNode id="internet" icon="🌐" label="End Users" sub="HTTPS / Route53" selected={selected} onSelect={onSelect} iconBg="#dbeafe" accentColor={org} />
+          <HArrow num={1} />
+          <HNode id="alb" icon="⚡" label="Application Load Balancer"
+            sub={<span>internet-facing · HTTP:80→HTTPS:443 · <b>/api/**</b> → :30081 · <b>/*</b> → :30080</span>}
+            selected={selected} onSelect={onSelect} iconBg="#fef3c7" accentColor={org} flex={1} />
         </div>
-      </div>
+        <div style={{ display:'flex', justifyContent:'center', marginBottom:'0.75rem' }}><VArrow num={2} /></div>
 
-      {/* K8s Layer */}
-      <div className="card">
-        <div className="card-title">◎ Kubernetes Workload Layer</div>
-        <div style={styles.grid}>
-          {K8S.map(item => (
-            <div
-              key={item.id}
-              style={{ ...styles.node, borderColor: item.color + '55', cursor: 'pointer' }}
-              onClick={() => setSelected(item)}
-            >
-              <span style={{ fontSize: '1.4rem' }}>{item.icon}</span>
-              <span style={{ color: item.color, fontWeight: 700, fontSize: '0.85rem' }}>{item.label}</span>
+        {/* K8s Cluster */}
+        <Sect title="Kubernetes Cluster" subtitle="kubeadm v1.30 · Calico CNI · Pod CIDR 192.168.0.0/16 · Service CIDR 10.96.0.0/12" icon="☸" headerColor={bl} contentBg="#eff6ff" borderColor={bl}>
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1.7fr', gap:'0.75rem', marginBottom:'0.75rem' }}>
+
+            {/* Control Plane */}
+            <Sect title="Control Plane" subtitle="t3.medium · 10.0.1.10" icon="◈" headerColor='#1e40af' contentBg='#dbeafe' borderColor='#1e40af'>
+              <div onClick={() => onSelect(selected==='master'?null:'master')} style={{ background:selected==='master'?'#e0f0ff':'#fff', border:`2px solid ${selected==='master'?'#2563eb':'#93c5fd'}`, borderLeft:`4px solid #1d4ed8`, borderRadius:'8px', padding:'12px', cursor:'pointer', transition:'all .15s' }}>
+                <div style={{ fontSize:'0.78rem', fontWeight:800, color:'#0f172a', marginBottom:'8px' }}>◈ Master Node</div>
+                <div style={{ fontFamily:'var(--mono)', fontSize:'0.62rem', color:'#1e40af', marginBottom:'8px' }}>10.0.1.10 · 10.0.1.0/24</div>
+                <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'3px' }}>
+                  {[['etcd',':2379'],['API Server',':6443'],['Scheduler','—'],['Ctrl Mgr','—']].map(([c,p]) => (
+                    <div key={c} style={{ fontSize:'0.62rem', background:'#dbeafe', borderRadius:'4px', padding:'4px 6px', color:'#1d4ed8', fontWeight:600 }}>
+                      {c}<span style={{ fontFamily:'var(--mono)', fontSize:'0.55rem', color:'#3b82f6', marginLeft:'3px' }}>{p}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Sect>
+
+            {/* Worker Nodes */}
+            <Sect title="Worker Nodes" subtitle="t3.medium × 3 · Private Subnets" icon="▣" headerColor='#0369a1' contentBg='#e0f2fe' borderColor='#0369a1'>
+              <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:'0.4rem' }}>
+                <WorkerNode id="worker1" zone="AZ-a" ip="10.0.10.11" subnet="10.0.10.0/24" pods={['frontend','backend']} selected={selected} onSelect={onSelect} />
+                <WorkerNode id="worker2" zone="AZ-b" ip="10.0.20.11" subnet="10.0.20.0/24" pods={['frontend','backend']} selected={selected} onSelect={onSelect} />
+                <WorkerNode id="worker3" zone="AZ-c" ip="10.0.30.11" subnet="10.0.30.0/24" pods={['backend']} selected={selected} onSelect={onSelect} />
+              </div>
+            </Sect>
+          </div>
+
+          {/* Services */}
+          <Sect title="Workloads" subtitle="namespace: app" icon="⚙" headerColor={gr} contentBg='#f0fdf4' borderColor={gr}>
+            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.5rem' }}>
+              <HNode id="frontend" icon="◻" label="Frontend"
+                sub="React+Nginx · Deployment · Replicas:2 · NodePort :30080 · CPU 100m/200m · Mem 128Mi/256Mi"
+                selected={selected} onSelect={onSelect} iconBg="#dcfce7" accentColor={gr} />
+              <HNode id="backend" icon="◼" label="Backend API"
+                sub="Spring Boot · Deployment · HPA 2~10 · NodePort :30081 · CPU 200m/500m · Mem 256Mi/512Mi"
+                selected={selected} onSelect={onSelect} iconBg="#dcfce7" accentColor={gr} />
             </div>
-          ))}
-        </div>
-      </div>
+          </Sect>
+        </Sect>
 
-      {/* Traffic Flow */}
-      <div className="card" style={{ marginTop: '1.5rem' }}>
-        <div className="card-title">→ Traffic Flow</div>
-        <div style={styles.flow}>
-          {['User', 'Route53', 'ALB', 'NodePort', 'Frontend Pod', 'Backend Pod', 'MySQL / Redis'].map((s, i, arr) => (
-            <React.Fragment key={s}>
-              <span style={styles.flowStep}>{s}</span>
-              {i < arr.length - 1 && <span style={styles.arrow}>→</span>}
-            </React.Fragment>
-          ))}
+        <div style={{ display:'flex', justifyContent:'center', margin:'0.75rem 0' }}><VArrow num={3} /></div>
+
+        {/* Data Layer */}
+        <Sect title="Data Layer" subtitle="StatefulSet · Headless Service · EBS CSI Driver (gp3)" icon="🗄" headerColor={gr} contentBg='#f0fdf4' borderColor={gr}>
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.75rem' }}>
+            <HNode id="mysql" icon="🗄" label="MySQL 8.0"
+              sub="StatefulSet · Headless SVC · mysql-0.mysql.app · :3306 · EBS gp3 20Gi"
+              selected={selected} onSelect={onSelect} iconBg="#fef3c7" accentColor={gr} />
+            <HNode id="redis" icon="⚡" label="Redis 7"
+              sub="StatefulSet · Headless SVC · redis-0.redis.app · :6379 · EBS gp3 5Gi · TTL 60s"
+              selected={selected} onSelect={onSelect} iconBg="#fee2e2" accentColor='#dc2626' />
+          </div>
+        </Sect>
+      </Sect>
+
+      {/* Legend */}
+      <div style={{ marginTop:'0.85rem', display:'flex', gap:'1rem', flexWrap:'wrap', alignItems:'center', padding:'0.65rem 1rem', background:'#f8fafc', borderRadius:'8px', border:'1px solid #e2e8f0' }}>
+        {[['#ea580c','AWS / ALB'],['#1d4ed8','Kubernetes'],['#15803d','Data Layer / Services']].map(([c,l]) => (
+          <div key={l} style={{ display:'flex', alignItems:'center', gap:'0.4rem' }}>
+            <div style={{ width:'14px', height:'10px', borderRadius:'2px', background:c }} />
+            <span style={{ fontSize:'0.65rem', color:'#64748b', fontWeight:500 }}>{l}</span>
+          </div>
+        ))}
+        <div style={{ display:'flex', alignItems:'center', gap:'0.4rem' }}>
+          <div style={{ width:'22px', height:'22px', background:'#f97316', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, boxShadow:'0 2px 6px rgba(249,115,22,.35)' }}>
+            <span style={{ fontSize:'0.55rem', fontWeight:800, color:'#fff' }}>N</span>
+          </div>
+          <span style={{ fontSize:'0.65rem', color:'#64748b', fontWeight:500 }}>Request Flow</span>
         </div>
       </div>
     </div>
   );
 }
 
-const styles = {
-  pageHeader: { marginBottom: '1.5rem' },
-  pageTitle: { fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.3rem' },
-  pageDesc: { color: 'var(--text2)', fontSize: '0.85rem' },
-  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '0.75rem' },
-  node: {
-    background: 'var(--bg2)',
-    border: '1px solid',
-    borderRadius: '10px',
-    padding: '1rem 0.75rem',
-    display: 'flex', flexDirection: 'column',
-    alignItems: 'center', gap: '0.5rem',
-    transition: 'transform 0.15s, box-shadow 0.15s',
-  },
-  infoCard: {
-    background: 'var(--surface2)',
-    border: '1px solid var(--border)',
-    borderRadius: '10px',
-    padding: '1.25rem',
-    marginBottom: '1.5rem',
-  },
-  infoText: {
-    fontFamily: 'var(--mono)',
-    fontSize: '0.78rem',
-    color: 'var(--text2)',
-    lineHeight: 1.7,
-    whiteSpace: 'pre-wrap',
-  },
-  closeBtn: {
-    background: 'none', border: 'none',
-    color: 'var(--text2)', cursor: 'pointer', fontSize: '0.9rem',
-  },
-  flow: {
-    display: 'flex', flexWrap: 'wrap',
-    alignItems: 'center', gap: '0.5rem',
-    fontFamily: 'var(--mono)', fontSize: '0.8rem',
-  },
-  flowStep: {
-    background: 'var(--bg2)',
-    border: '1px solid var(--border)',
-    borderRadius: '6px',
-    padding: '0.3rem 0.7rem',
-    color: 'var(--accent)',
-  },
-  arrow: { color: 'var(--text2)' },
-};
+/* ═══════════════════════════════════════════════════════════
+   TAB 3 — 배포 파이프라인 (상세)
+═══════════════════════════════════════════════════════════ */
+function CiCdContent({ selected, onSelect }) {
+  const sky='#0369a1', am='#b45309', bl='#1d4ed8', pu='#6d28d9', gr='#15803d';
+
+  const STAGES = [
+    { icon:'📥', name:'Checkout', desc:'git clone App Repo' },
+    { icon:'🔨', name:'Build', desc:'mvn clean package' },
+    { icon:'🧪', name:'Test', desc:'mvn test (JUnit)' },
+    { icon:'🐳', name:'Docker Build', desc:'multi-stage Dockerfile' },
+    { icon:'📤', name:'ECR Push', desc:'tag: {GIT_SHA} + latest' },
+    { icon:'📄', name:'Config Update', desc:'kustomize edit + git push' },
+  ];
+
+  return (
+    <div style={{ display:'flex', flexDirection:'column', gap:'0.6rem' }}>
+      {/* Source */}
+      <Sect title="Source Control" subtitle="개발자 코드 Push → Webhook 트리거" icon="💻" headerColor={sky} contentBg='#f0f9ff' borderColor={sky}>
+        <div style={{ display:'flex', alignItems:'center', gap:'0' }}>
+          <HNode id="developer" icon="👨‍💻" label="Developer" sub="git commit & push to main → CI/CD 자동 시작" selected={selected} onSelect={onSelect} iconBg="#dbeafe" accentColor={sky} flex={1} />
+          <HArrow num={1} />
+          <HNode id="github" icon="🐙" label="GitHub App Repo" sub="Dockerfile · Jenkinsfile 포함 · Webhook → Jenkins /github-webhook/" selected={selected} onSelect={onSelect} iconBg="#e0e7ff" accentColor={sky} flex={1} />
+        </div>
+      </Sect>
+      <div style={{ display:'flex', justifyContent:'center' }}><VArrow num={2} /></div>
+
+      {/* Jenkins CI */}
+      <Sect title="Jenkins CI" subtitle="EC2 t3.medium · 10.0.1.20 · jenkins.hyuk-1610.com" icon="⚙" headerColor={am} contentBg='#fffbeb' borderColor={am}>
+        <HNode id="jenkins" icon="⚙" label="Jenkins CI" sub="GitHub Webhook 트리거 · Jenkinsfile 파이프라인 실행 · IAM Role로 ECR 인증" selected={selected} onSelect={onSelect} iconBg="#fed7aa" accentColor={am} />
+        <div style={{ marginTop:'0.75rem', display:'flex', flexWrap:'wrap', gap:'0.35rem' }}>
+          {STAGES.map((s, i) => (
+            <div key={s.name} style={{ display:'flex', alignItems:'center', gap:'6px', background:'#fff', border:'1.5px solid #fcd34d', borderRadius:'7px', padding:'8px 11px', flex:1, minWidth:'110px' }}>
+              <span style={{ fontSize:'1.05rem' }}>{s.icon}</span>
+              <div>
+                <div style={{ fontSize:'0.74rem', fontWeight:700, color:'#0f172a' }}>Stage {i+1}: {s.name}</div>
+                <div style={{ fontSize:'0.63rem', color:'#64748b', marginTop:'1px' }}>{s.desc}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Sect>
+      <div style={{ display:'flex', justifyContent:'center' }}><VArrow num={3} /></div>
+
+      {/* ECR */}
+      <Sect title="Container Registry" subtitle="Amazon ECR · ap-northeast-2 · Private" icon="🐳" headerColor={bl} contentBg='#eff6ff' borderColor={bl}>
+        <HNode id="ecr" icon="🐳" label="Amazon ECR" sub="{ACCOUNT}.dkr.ecr.ap-northeast-2.amazonaws.com · repos: frontend, backend · tag: {GIT_SHA} + latest" selected={selected} onSelect={onSelect} iconBg="#dbeafe" accentColor={bl} />
+      </Sect>
+      <div style={{ display:'flex', justifyContent:'center' }}><VArrow num={4} /></div>
+
+      {/* Config Repo */}
+      <Sect title="Config Management" subtitle="GitHub Config Repo · Kustomize overlays/prod" icon="📄" headerColor={pu} contentBg='#f5f3ff' borderColor={pu}>
+        <HNode id="configrepo" icon="📄" label="Config Repository" sub="kustomize edit set image {GIT_SHA} → git commit → git push · kustomization.yaml 버전 관리" selected={selected} onSelect={onSelect} iconBg="#ede9fe" accentColor={pu} />
+      </Sect>
+      <div style={{ display:'flex', justifyContent:'center' }}><VArrow num={5} /></div>
+
+      {/* ArgoCD + K8s */}
+      <Sect title="GitOps Deploy" subtitle="ArgoCD → Kubernetes Rolling Update · Zero Downtime" icon="⟳" headerColor={gr} contentBg='#f0fdf4' borderColor={gr}>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.6rem' }}>
+          <HNode id="argocd" icon="⟳" label="ArgoCD CD"
+            sub="Config Repo polling 3분 + Webhook · automated sync · selfHeal:true · prune:true"
+            selected={selected} onSelect={onSelect} iconBg="#dcfce7" accentColor={gr} />
+          <HNode id="k8sdeploy" icon="☸" label="Kubernetes"
+            sub="Rolling Update · maxSurge:1 · maxUnavailable:0 · Zero Downtime 배포 · namespace: app"
+            selected={selected} onSelect={onSelect} iconBg="#dcfce7" accentColor={gr} />
+        </div>
+      </Sect>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   MAIN
+═══════════════════════════════════════════════════════════ */
+const TABS = [
+  { id:'overview', label:'전체 구조도',    sub:'System Overview' },
+  { id:'infra',    label:'인프라 아키텍처', sub:'AWS · Kubernetes' },
+  { id:'cicd',     label:'배포 파이프라인', sub:'Jenkins · ArgoCD · GitOps' },
+];
+
+export default function Architecture() {
+  const [tab, setTab]           = useState('infra');
+  const [selected, setSelected] = useState(null);
+
+  const detail    = selected ? DETAILS[selected] : null;
+  const changeTab = id => { setTab(id); setSelected(null); };
+
+  return (
+    <div>
+      <div className="page-header">
+        <div className="page-title">Architecture</div>
+        <div className="page-desc">AWS ap-northeast-2 · Kubernetes v1.30 · GitOps CI/CD · 컴포넌트 클릭 시 상세 스펙 확인</div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{ display:'flex', borderBottom:'2px solid var(--border)', marginBottom:'1.5rem' }}>
+        {TABS.map(t => (
+          <button key={t.id} onClick={() => changeTab(t.id)} style={{
+            padding:'0.7rem 1.5rem', border:'none', background:'transparent', cursor:'pointer',
+            borderBottom:`3px solid ${tab===t.id?'#2563eb':'transparent'}`, marginBottom:'-2px',
+            transition:'all .15s', textAlign:'left',
+          }}>
+            <div style={{ fontSize:'0.88rem', fontWeight:700, color:tab===t.id?'#2563eb':'#64748b', lineHeight:1.2 }}>{t.label}</div>
+            <div style={{ fontSize:'0.63rem', color:tab===t.id?'#93c5fd':'#94a3b8', marginTop:'2px' }}>{t.sub}</div>
+          </button>
+        ))}
+      </div>
+
+      {/* Content */}
+      <div style={{ display:'flex', gap:'1.4rem', alignItems:'flex-start' }}>
+        <div style={{ flex:1, minWidth:0 }}>
+          {tab==='overview' && <OverviewContent selected={selected} onSelect={setSelected} />}
+          {tab==='infra'    && <InfraContent selected={selected} onSelect={setSelected} />}
+          {tab==='cicd'     && <CiCdContent selected={selected} onSelect={setSelected} />}
+        </div>
+        <div style={{ width:'360px', flexShrink:0 }}>
+          {detail
+            ? <DetailPanel detail={detail} onClose={() => setSelected(null)} />
+            : <EmptyPanel />
+          }
+        </div>
+      </div>
+    </div>
+  );
+}
