@@ -86,7 +86,7 @@ spec:
           # Readiness : 실패 시 Service Endpoint에서 제거
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: /readyz
               port: 8080
             periodSeconds: 5
       topologySpreadConstraints:

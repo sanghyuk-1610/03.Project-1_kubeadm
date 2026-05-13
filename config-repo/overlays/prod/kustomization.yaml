@@ -5,11 +5,9 @@ kind: Kustomization
 resources:
   - ../../base
 
-# Jenkins가 빌드 완료 후 이 부분의 tag를 Git SHA로 자동 업데이트
+# Jenkins가 빌드 완료 후 patch 파일의 image 태그를 Git SHA로 sed 업데이트
 # ArgoCD가 이 변경을 감지 → K8s 자동 배포 트리거
-# MySQL/Redis는 image tag 변경 없음 (고정 버전 사용)
-images:
-  - name: 159607424416.dkr.ecr.ap-northeast-2.amazonaws.com/frontend
-    newTag: latest
-  - name: 159607424416.dkr.ecr.ap-northeast-2.amazonaws.com/backend
-    newTag: latest
+# MySQL/Redis는 image 변경 없음 (고정 버전 사용)
+patchesStrategicMerge:
+  - backend-patch.yaml
+  - frontend-patch.yaml
