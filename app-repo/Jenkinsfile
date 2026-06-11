@@ -31,8 +31,8 @@ pipeline {
                 container('kaniko') {
                     sh """
                         /kaniko/executor \
-                            --context dir://\$(pwd)/apprepo/frontend \
-                            --dockerfile \$(pwd)/apprepo/frontend/Dockerfile \
+                            --context dir://\$(pwd)/app-repo/frontend \
+                            --dockerfile \$(pwd)/app-repo/frontend/Dockerfile \
                             --destination ${ECR_REGISTRY}/frontend:${IMAGE_TAG} \
                             --cache=true \
                             --cache-repo=${ECR_REGISTRY}/frontend/cache
@@ -46,8 +46,8 @@ pipeline {
                 container('kaniko') {
                     sh """
                         /kaniko/executor \
-                            --context dir://\$(pwd)/apprepo/backend \
-                            --dockerfile \$(pwd)/apprepo/backend/Dockerfile \
+                            --context dir://\$(pwd)/app-repo/backend \
+                            --dockerfile \$(pwd)/app-repo/backend/Dockerfile \
                             --destination ${ECR_REGISTRY}/backend:${IMAGE_TAG} \
                             --cache=true \
                             --cache-repo=${ECR_REGISTRY}/backend/cache
@@ -56,36 +56,38 @@ pipeline {
             }
         }
 
-stage('Update Config Repo') {
-    steps {
-        container('jnlp') {
-            withCredentials([usernamePassword(
-                credentialsId: 'github-credential',
-                usernameVariable: 'GIT_USER',
-                passwordVariable: 'GIT_TOKEN'
-            )]) {
-                sh """
-                    git config user.email "ci@jenkins"
-                    git config user.name  "Jenkins CI"
+        stage('Update Config Repo') {
+            steps {
+                container('jnlp') {
+                    withCredentials([usernamePassword(
+                        credentialsId: 'github-credential',
+                        usernameVariable: 'GIT_USER',
+                        passwordVariable: 'GIT_TOKEN'
+                    )]) {
+                        sh """
+                            git config user.email "ci@jenkins"
+                            git config user.name  "Jenkins CI"
 
-                    sed -i 's|frontend:.*|frontend:${IMAGE_TAG}|g' \
-                        ${CONFIG_PATH}/frontend-patch.yaml
+                            sed -i 's|frontend:.*|frontend:${IMAGE_TAG}|g' \
+                                ${CONFIG_PATH}/frontend-patch.yaml
 
-                    sed -i 's|backend:.*|backend:${IMAGE_TAG}|g' \
-                        ${CONFIG_PATH}/backend-patch.yaml
+                            sed -i 's|backend:.*|backend:${IMAGE_TAG}|g' \
+                                ${CONFIG_PATH}/backend-patch.yaml
 
-                    git add ${CONFIG_PATH}/frontend-patch.yaml \
-                            ${CONFIG_PATH}/backend-patch.yaml
-                    git commit -m "ci: update image tag to ${IMAGE_TAG}"
-                    git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/sanghyuk-1610/03.Project-1 HEAD:main
-                """
+                            git add ${CONFIG_PATH}/frontend-patch.yaml \
+                                    ${CONFIG_PATH}/backend-patch.yaml
+                            git commit -m "ci: update image tag to ${IMAGE_TAG}"
+                            git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/sanghyuk-1610/03.Project-1 HEAD:main
+                        """
+                    }
+                }
             }
         }
+
     }
-}
 
     post {
-        success { echo "✅ Pipeline succeeded. Tag: ${IMAGE_TAG}" }
-        failure { echo "❌ Pipeline failed." }
+        success { echo "Pipeline succeeded. Tag: ${IMAGE_TAG}" }
+        failure { echo "Pipeline failed." }
     }
 }
