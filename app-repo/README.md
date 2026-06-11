@@ -9,41 +9,43 @@ AWS 3-Tier 인프라 및 Kubernetes 클러스터를 시각화하고, 핵심 DevO
 
 ## 기술 스택
 
-| 구분 | 기술 |
-|------|------|
-| Frontend | React 18.2 · React Router v6 · Axios · Recharts |
-| Frontend Container | Nginx (multi-stage Docker build) |
-| Backend | Spring Boot 3.2 (Java 17) · Spring Data JPA · Spring Data Redis |
-| K8s 연동 | Fabric8 Kubernetes Client |
-| API 문서 | SpringDoc OpenAPI (Swagger UI) |
-| Database | MySQL 8.0 (StatefulSet · EBS gp3 20Gi) |
-| Cache | Redis 7 (StatefulSet · EBS gp3 5Gi) |
-| 로컬 검증 | docker-compose |
+| 구분               | 기술                                                            |
+| ------------------ | --------------------------------------------------------------- |
+| Frontend           | React 18.2 · React Router v6 · Axios · Recharts                 |
+| Frontend Container | Nginx (multi-stage Docker build)                                |
+| Backend            | Spring Boot 3.2 (Java 17) · Spring Data JPA · Spring Data Redis |
+| K8s 연동           | Fabric8 Kubernetes Client                                       |
+| API 문서           | SpringDoc OpenAPI (Swagger UI)                                  |
+| Database           | MySQL 8.0 (StatefulSet · EBS gp3 20Gi)                          |
+| Cache              | Redis 7 (StatefulSet · EBS gp3 5Gi)                             |
+| 로컬 검증          | docker-compose                                                  |
 
 ---
 
 ## 페이지 구성
 
-| 경로 | 페이지 | 설명 |
-|------|--------|------|
-| `/` | 로그인 | 방문자 이름·목적 입력 → MySQL `visitors` INSERT → Overview 이동 |
-| `/app/overview` | Overview | 전체 인프라 상태 요약 (Pods · HPA · Service Health · CI/CD 현황) |
-| `/app/architecture` | Architecture | 인프라 구조도 — 3탭 (전체 구조도 / 인프라 아키텍처 / 배포 파이프라인) |
-| `/app/k8s` | K8s Features | HPA · Probe · Self-Healing · 배포 버전 직접 테스트 |
-| `/app/data` | Data Layer | MySQL Write/Read · Redis Cache Hit/Miss 비교 테스트 |
-| `/app/cicd` | CI/CD Pipeline | Jenkins · ArgoCD 상태 확인 및 트리거 |
+| 경로                | 페이지         | 설명                                                                  |
+| ------------------- | -------------- | --------------------------------------------------------------------- |
+| `/`                 | 로그인         | 방문자 이름·목적 입력 → MySQL `visitors` INSERT → Overview 이동       |
+| `/app/overview`     | Overview       | 전체 인프라 상태 요약 (Pods · HPA · Service Health · CI/CD 현황)      |
+| `/app/architecture` | Architecture   | 인프라 구조도 — 3탭 (전체 구조도 / 인프라 아키텍처 / 배포 파이프라인) |
+| `/app/k8s`          | K8s Features   | HPA · Probe · Self-Healing · 배포 버전 직접 테스트                    |
+| `/app/data`         | Data Layer     | MySQL Write/Read · Redis Cache Hit/Miss 비교 테스트                   |
+| `/app/cicd`         | CI/CD Pipeline | Jenkins · ArgoCD 상태 확인 및 트리거                                  |
 
 ---
 
 ## 기능 명세
 
 ### 로그인 (`/`)
+
 - 이름(필수) + 방문 목적(필수) 입력
 - MySQL `visitors` 테이블에 INSERT (이름, 목적, 방문시각)
 - 미입력 시 진입 불가 / 저장 완료 후 `/app/overview`로 이동
 - 별도 회원가입·인증 없음 — 순수 방문 기록 목적
 
 ### Architecture (`/app/architecture`)
+
 - **탭 1 — 전체 구조도** : AWS · K8s · Data Layer · CI/CD 파이프라인 전체 흐름을 콤팩트하게 시각화
 - **탭 2 — 인프라 아키텍처** : VPC CIDR · 서브넷 · ALB 라우팅 규칙 · K8s 노드 IP · Pod 배치 상세
 - **탭 3 — 배포 파이프라인** : Jenkins 각 Stage · ECR · Config Repo · ArgoCD 흐름 상세
@@ -51,16 +53,19 @@ AWS 3-Tier 인프라 및 Kubernetes 클러스터를 시각화하고, 핵심 DevO
 - 데이터는 Static (코드에 직접 구성)
 
 ### K8s Features (`/app/k8s`)
+
 1. **HPA 테스트** — 현재 Replicas·CPU% 표시 / `[부하 발생]`→ CPU 스파이크 → Scale-Out 확인 / Scale-Down (Stabilization Window 5분)
 2. **Probe 테스트** — Liveness·Readiness 현재 상태 표시 / 실패 유발 버튼 → Pod 재시작·Endpoint 제거 확인 / 정상 복구 버튼
 3. **Self-Healing 테스트** — `[Pod 강제 삭제]` → ReplicaSet 자동 복구 확인 / 삭제 전·후 Pod 이름 실시간 표시
 4. **배포 버전 확인** — Frontend·Backend 현재 Git SHA 표시 / Rolling Update 진행 상태 표시
 
 ### Data Layer (`/app/data`)
+
 1. **MySQL 테스트** — Write 1건 · Read 전체 · 대량 Insert 1,000건 · 소요시간 표시 / `visitors` 테이블 실시간 조회
 2. **Redis Cache 테스트** — Cache Miss(DB 직접) vs Hit(Redis) 응답속도 비교 / Recharts Bar 차트 시각화 / `[Cache 초기화]`로 Flush 후 Miss 상태 리셋
 
 ### CI/CD Pipeline (`/app/cicd`)
+
 1. **Jenkins** — 마지막 빌드 번호·결과·소요시간 / `[빌드 트리거]` → 진행 상태 실시간 폴링
 2. **ArgoCD** — Sync 상태 / `[Sync 트리거]` → 결과 표시 / 배포된 SHA vs 현재 SHA 비교
 3. **파이프라인 시각화** — `Git Push → Jenkins Build → ECR Push → ArgoCD Sync → Deploy` 각 단계 완료 여부 표시
@@ -70,40 +75,45 @@ AWS 3-Tier 인프라 및 Kubernetes 클러스터를 시각화하고, 핵심 DevO
 ## DB 스키마
 
 ### visitors
-| 컬럼 | 타입 | 설명 |
-|------|------|------|
-| `id` | BIGINT PK AUTO_INCREMENT | 방문자 ID |
-| `name` | VARCHAR(100) | 방문자 이름 |
-| `purpose` | VARCHAR(255) | 방문 목적 |
-| `visited_at` | DATETIME | 방문 시각 |
+
+| 컬럼         | 타입                     | 설명        |
+| ------------ | ------------------------ | ----------- |
+| `id`         | BIGINT PK AUTO_INCREMENT | 방문자 ID   |
+| `name`       | VARCHAR(100)             | 방문자 이름 |
+| `purpose`    | VARCHAR(255)             | 방문 목적   |
+| `visited_at` | DATETIME                 | 방문 시각   |
 
 ### orders (MySQL 테스트용)
-| 컬럼 | 타입 | 설명 |
-|------|------|------|
-| `id` | BIGINT PK AUTO_INCREMENT | 주문 ID |
-| `product_name` | VARCHAR(100) | 상품명 |
-| `quantity` | INT | 수량 |
-| `created_at` | DATETIME | 주문 시각 |
+
+| 컬럼           | 타입                     | 설명      |
+| -------------- | ------------------------ | --------- |
+| `id`           | BIGINT PK AUTO_INCREMENT | 주문 ID   |
+| `product_name` | VARCHAR(100)             | 상품명    |
+| `quantity`     | INT                      | 수량      |
+| `created_at`   | DATETIME                 | 주문 시각 |
 
 ### products (Redis Cache 테스트용)
-| 컬럼 | 타입 | 설명 |
-|------|------|------|
-| `id` | BIGINT PK AUTO_INCREMENT | 상품 ID |
-| `name` | VARCHAR(100) | 상품명 |
-| `price` | INT | 가격 |
-| `stock` | INT | 재고 |
+
+| 컬럼    | 타입                     | 설명    |
+| ------- | ------------------------ | ------- |
+| `id`    | BIGINT PK AUTO_INCREMENT | 상품 ID |
+| `name`  | VARCHAR(100)             | 상품명  |
+| `price` | INT                      | 가격    |
+| `stock` | INT                      | 재고    |
 
 ---
 
 ## API 명세
 
 ### 방문자
+
 ```
 POST /api/visitors          방문자 기록 저장
 GET  /api/visitors          방문자 전체 조회
 ```
 
 ### 주문 (MySQL 테스트)
+
 ```
 POST /api/orders            주문 1건 INSERT
 GET  /api/orders            전체 주문 조회
@@ -111,6 +121,7 @@ POST /api/orders/bulk       1,000건 대량 INSERT
 ```
 
 ### 상품 (Redis Cache 테스트)
+
 ```
 GET    /api/products/db     상품 조회 (DB 직접 — Cache Miss)
 GET    /api/products        상품 조회 (Spring Cache — 첫 호출 Miss, 이후 Hit)
@@ -118,6 +129,7 @@ DELETE /api/products/cache  Cache 초기화 (Redis Flush)
 ```
 
 ### K8s
+
 ```
 GET  /api/infra/nodes         Node 상태 조회
 GET  /api/infra/pods          Pod 전체 현황 조회
@@ -128,6 +140,7 @@ POST /api/infra/load/stop     CPU 부하 중단
 ```
 
 ### Probe 제어
+
 ```
 POST /api/test/probe/liveness/fail    Liveness 실패 모드 ON  (/healthz → 500)
 POST /api/test/probe/liveness/pass    Liveness 정상 복구    (/healthz → 200)
@@ -137,6 +150,7 @@ GET  /api/test/probe/status           현재 Probe 상태 조회
 ```
 
 ### CI/CD
+
 ```
 GET  /api/pipeline/jenkins         Jenkins 마지막 빌드 상태 조회
 POST /api/pipeline/jenkins/trigger Jenkins 빌드 트리거
@@ -145,6 +159,7 @@ POST /api/pipeline/argocd/sync     ArgoCD Sync 트리거
 ```
 
 ### System
+
 ```
 GET /healthz    Liveness Probe
 GET /readyz     Readiness Probe
@@ -168,12 +183,13 @@ docker-compose logs -f backend
 
 ### Spring Profile
 
-| 프로파일 | 환경 | K8s API |
-|---------|------|---------|
-| `local` | docker-compose | Mock 데이터 |
-| `prod`  | K8s 배포 | 실제 K8s API (Fabric8) |
+| 프로파일 | 환경           | K8s API                |
+| -------- | -------------- | ---------------------- |
+| `local`  | docker-compose | Mock 데이터            |
+| `prod`   | K8s 배포       | 실제 K8s API (Fabric8) |
 
 ### 로컬 검증 항목
+
 - 로그인 → `visitors` DB 저장 확인
 - MySQL Write / Read / 대량 Insert 동작 확인
 - Redis Cache Hit / Miss / Flush 동작 확인
@@ -229,4 +245,3 @@ app-repo/
             ├── DataLayer.js
             └── CiCd.js
 ```
-# trigger test
