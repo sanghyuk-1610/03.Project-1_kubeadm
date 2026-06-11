@@ -28,24 +28,33 @@
               HostName {{ hostvars['bastion']['ansible_host'] }}
               User ubuntu
               IdentityFile ~/.ssh/hyuk-key.pem
+              StrictHostKeyChecking no
+              UserKnownHostsFile /dev/null
 
           Host master
               HostName {{ hostvars['master-node']['ansible_host'] }}
               User ubuntu
               IdentityFile ~/.ssh/hyuk-key.pem
               ProxyJump bastion
+              StrictHostKeyChecking no
+              UserKnownHostsFile /dev/null
 
           Host mgmt
               HostName {{ hostvars['mgmt-node']['ansible_host'] }}
               User ubuntu
               IdentityFile ~/.ssh/hyuk-key.pem
               ProxyJump bastion
+              StrictHostKeyChecking no
+              UserKnownHostsFile /dev/null
+
           {% for host in groups['workers'] %}
           Host {{ host }}
               HostName {{ hostvars[host]['ansible_host'] }}
               User ubuntu
               IdentityFile ~/.ssh/hyuk-key.pem
               ProxyJump bastion
+              StrictHostKeyChecking no
+              UserKnownHostsFile /dev/null
           {% endfor %}
         create: yes
         mode: "0600"

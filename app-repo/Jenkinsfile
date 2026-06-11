@@ -1,64 +1,27 @@
 pipeline {
     agent {
         kubernetes {
-            yaml """
-apiVersion: v1
-kind: Pod
-spec:
-  containers:
-  - name: kaniko
-    image: gcr.io/kaniko-project/executor:debug
-    command: ['sleep', '9999999']
-    volumeMounts:
-    - name: kaniko-secret
-      mountPath: /kaniko/.docker
-  volumes:
-  - name: kaniko-secret
-    secret:
-      secretName: ecr-secret
-      items:
-      - key: .dockerconfigjson
-        path: config.json
-"""
+            label 'kaniko-agent'
+            defaultContainer 'kaniko'
         }
     }
 
     environment {
-        AWS_ACCOUNT_ID  = credentials('aws-account-id')
-        AWS_REGION      = 'ap-northeast-2'
-        ECR_BACKEND     = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/backend"
-        ECR_FRONTEND    = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/frontend"
-        GIT_SHA         = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
-        CONFIG_REPO_URL = credentials('config-repo-url')
+        ECR_REGISTRY = '159607424416.dkr.ecr.ap-northeast-2.amazonaws.com'
+        CONFIG_PATH  = 'config-repo/overlays/prod'
     }
 
     stages {
+
         stage('Checkout') {
             steps {
-                echo "✅ Checkout: ${GIT_SHA}"
                 checkout scm
-            }
-        }
-
-        stage('Test') {
-            steps {
-                container('kaniko') {
-                    sh 'echo "Test stage (추후 mvn test 추가)"'
-                }
-            }
-        }
-
-        stage('Build & Push Backend') {
-            steps {
-                container('kaniko') {
-                    sh """
-                        /kaniko/executor \
-                          --context=dir://backend \
-                          --dockerfile=backend/Dockerfile \
-                          --destination=${ECR_BACKEND}:${GIT_SHA} \
-                          --destination=${ECR_BACKEND}:latest \
-                          --cache=true
-                    """
+                script {
+                    env.IMAGE_TAG = sh(
+                        script: 'git rev-parse --short HEAD',
+                        returnStdout: true
+                    ).trim()
+                    echo "Image Tag: ${env.IMAGE_TAG}"
                 }
             }
         }
@@ -68,48 +31,61 @@ spec:
                 container('kaniko') {
                     sh """
                         /kaniko/executor \
-                          --context=dir://frontend \
-                          --dockerfile=frontend/Dockerfile \
-                          --destination=${ECR_FRONTEND}:${GIT_SHA} \
-                          --destination=${ECR_FRONTEND}:latest \
-                          --cache=true
+                            --context dir://\$(pwd)/apprepo/frontend \
+                            --dockerfile \$(pwd)/apprepo/frontend/Dockerfile \
+                            --destination ${ECR_REGISTRY}/frontend:${IMAGE_TAG} \
+                            --cache=true \
+                            --cache-repo=${ECR_REGISTRY}/frontend/cache
                     """
                 }
             }
         }
 
-        stage('Update Config Repo') {
+        stage('Build & Push Backend') {
             steps {
-                withCredentials([usernamePassword(
-                    credentialsId: 'github-credential',
-                    usernameVariable: 'GIT_USER',
-                    passwordVariable: 'GIT_TOKEN'
-                )]) {
+                container('kaniko') {
                     sh """
-                        git clone https://${GIT_USER}:${GIT_TOKEN}@${CONFIG_REPO_URL} config-repo
-                        cd config-repo
-
-                        # backend image tag 업데이트
-                        sed -i 's|image: .*backend:.*|image: ${ECR_BACKEND}:${GIT_SHA}|' \\
-                            overlays/prod/backend-patch.yaml
-
-                        # frontend image tag 업데이트
-                        sed -i 's|image: .*frontend:.*|image: ${ECR_FRONTEND}:${GIT_SHA}|' \\
-                            overlays/prod/frontend-patch.yaml
-
-                        git config user.email "jenkins@hyuk-1610.com"
-                        git config user.name "Jenkins CI"
-                        git add .
-                        git commit -m "ci: update image tag to ${GIT_SHA}" || echo "No changes"
-                        git push
+                        /kaniko/executor \
+                            --context dir://\$(pwd)/apprepo/backend \
+                            --dockerfile \$(pwd)/apprepo/backend/Dockerfile \
+                            --destination ${ECR_REGISTRY}/backend:${IMAGE_TAG} \
+                            --cache=true \
+                            --cache-repo=${ECR_REGISTRY}/backend/cache
                     """
                 }
+            }
+        }
+
+stage('Update Config Repo') {
+    steps {
+        container('jnlp') {
+            withCredentials([usernamePassword(
+                credentialsId: 'github-credential',
+                usernameVariable: 'GIT_USER',
+                passwordVariable: 'GIT_TOKEN'
+            )]) {
+                sh """
+                    git config user.email "ci@jenkins"
+                    git config user.name  "Jenkins CI"
+
+                    sed -i 's|frontend:.*|frontend:${IMAGE_TAG}|g' \
+                        ${CONFIG_PATH}/frontend-patch.yaml
+
+                    sed -i 's|backend:.*|backend:${IMAGE_TAG}|g' \
+                        ${CONFIG_PATH}/backend-patch.yaml
+
+                    git add ${CONFIG_PATH}/frontend-patch.yaml \
+                            ${CONFIG_PATH}/backend-patch.yaml
+                    git commit -m "ci: update image tag to ${IMAGE_TAG}"
+                    git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/sanghyuk-1610/03.Project HEAD:main
+                """
             }
         }
     }
+}
 
     post {
-        success { echo "✅ Pipeline 성공: ${GIT_SHA}" }
-        failure { echo "❌ Pipeline 실패: ${GIT_SHA}" }
+        success { echo "✅ Pipeline succeeded. Tag: ${IMAGE_TAG}" }
+        failure { echo "❌ Pipeline failed." }
     }
 }
