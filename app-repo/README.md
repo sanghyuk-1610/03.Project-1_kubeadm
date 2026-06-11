@@ -245,7 +245,3 @@ app-repo/
             ├── DataLayer.js
             └── CiCd.js
 ```
-
-# trigger test
-
-# trigger test2

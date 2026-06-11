@@ -77,7 +77,7 @@ stage('Update Config Repo') {
                     git add ${CONFIG_PATH}/frontend-patch.yaml \
                             ${CONFIG_PATH}/backend-patch.yaml
                     git commit -m "ci: update image tag to ${IMAGE_TAG}"
-                    git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/sanghyuk-1610/03.Project HEAD:main
+                    git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/sanghyuk-1610/03.Project-1 HEAD:main
                 """
             }
         }
