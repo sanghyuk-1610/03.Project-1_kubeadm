@@ -13,18 +13,20 @@ pipeline {
 
     stages {
 
-        stage('Checkout') {
-            steps {
-                checkout scm
-                script {
-                    env.IMAGE_TAG = sh(
-                        script: 'git rev-parse --short HEAD',
-                        returnStdout: true
-                    ).trim()
-                    echo "Image Tag: ${env.IMAGE_TAG}"
-                }
+stage('Checkout') {
+    steps {
+        container('jnlp') {
+            checkout scm
+            script {
+                env.IMAGE_TAG = sh(
+                    script: 'git rev-parse --short HEAD',
+                    returnStdout: true
+                ).trim()
+                echo "Image Tag: ${env.IMAGE_TAG}"
             }
         }
+    }
+}
 
         stage('Build & Push Frontend') {
             steps {
