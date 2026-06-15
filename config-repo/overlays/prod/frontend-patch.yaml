@@ -8,4 +8,4 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: 159607424416.dkr.ecr.ap-northeast-2.amazonaws.com/frontend:9c7c47b8
+          image: 159607424416.dkr.ecr.ap-northeast-2.amazonaws.com/frontend:702e1c2a
