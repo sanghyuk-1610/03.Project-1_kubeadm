@@ -1,7 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
+         ReferenceLine, ResponsiveContainer } from 'recharts';
 import { getHpa, getPods, getNodes, startLoad, stopLoad, getLoadStatus,
          setLivenessFail, setLivenessPass, setReadinessFail,
-         setReadinessPass, getProbeStatus, deletePod } from '../api';
+         setReadinessPass, getProbeStatus, deletePod,
+         getDeployments, getEvents, getPodMetrics, getWhoami } from '../api';
 
 /* ── CPU Gauge ──────────────────────────────────────────── */
 function CpuGauge({ percent = 0, target = 60 }) {
@@ -94,6 +97,46 @@ function ProbeCard({ title, failMode, endpoint, description, onFail, onPass, loa
   );
 }
 
+/* ── Deployment Row (배포 버전 / Rolling Update) ─────────── */
+function DeploymentRow({ dep }) {
+  const rolling = dep.rollingUpdate;
+  return (
+    <div style={{ background: 'var(--bg2)', border: `1px solid ${rolling ? 'rgba(217,119,6,.4)' : 'var(--border)'}`, borderRadius: '10px', padding: '.85rem', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+      <div style={{ minWidth: '90px' }}>
+        <div style={{ fontWeight: 700, fontSize: '.82rem' }}>{dep.name}</div>
+        <span className={`badge ${rolling ? 'badge-warning' : 'badge-success'}`} style={{ marginTop: '.25rem' }}>
+          {rolling ? 'ROLLING UPDATE' : 'STABLE'}
+        </span>
+      </div>
+      <div style={{ flex: 1, minWidth: '180px' }}>
+        <div style={{ fontFamily: 'var(--mono)', fontSize: '.57rem', color: 'var(--text2)', marginBottom: '.2rem' }}>IMAGE TAG (Git SHA)</div>
+        <div style={{ fontFamily: 'var(--mono)', fontSize: '.72rem', fontWeight: 600, color: 'var(--accent)' }}>{dep.imageTag}</div>
+      </div>
+      {[['READY', `${dep.ready}/${dep.desired}`], ['UPDATED', dep.updated], ['AVAILABLE', dep.available]].map(([k, v]) => (
+        <div key={k} style={{ textAlign: 'center', minWidth: '60px' }}>
+          <div style={{ fontFamily: 'var(--mono)', fontSize: '.54rem', color: 'var(--text2)', letterSpacing: '.08em' }}>{k}</div>
+          <div style={{ fontFamily: 'var(--mono)', fontSize: '1rem', fontWeight: 800 }}>{v}</div>
+        </div>
+      ))}
+      {rolling && <span className="spinner" />}
+    </div>
+  );
+}
+
+/* ── Metric Bar (Pod 리소스 사용량) ──────────────────────── */
+function MetricBar({ label, value, max, unit, color }) {
+  const pct = Math.min(100, Math.round((value / max) * 100));
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem' }}>
+      <span style={{ fontFamily: 'var(--mono)', fontSize: '.55rem', color: 'var(--text2)', width: '30px' }}>{label}</span>
+      <div style={{ flex: 1, height: '6px', background: 'var(--border)', borderRadius: '3px', overflow: 'hidden' }}>
+        <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: '3px', transition: 'width .5s ease' }} />
+      </div>
+      <span style={{ fontFamily: 'var(--mono)', fontSize: '.58rem', width: '58px', textAlign: 'right' }}>{value}{unit}</span>
+    </div>
+  );
+}
+
 /* ── Main ───────────────────────────────────────────────── */
 export default function K8sFeatures() {
   const [hpa, setHpa]         = useState(null);
@@ -104,19 +147,51 @@ export default function K8sFeatures() {
   const [result, setResult]   = useState({});
   const [loading, setLoading] = useState({});
   const [deletingPod, setDeleting] = useState(null);
+  const [deployments, setDeployments] = useState([]);
+  const [events, setEvents]   = useState([]);
+  const [metrics, setMetrics] = useState([]);
+  const [cpuHistory, setCpuHistory] = useState([]);
+  const [lbStats, setLbStats] = useState(null);
+  const lbRunning = useRef(false);
 
   const setL = (k, v) => setLoading(p => ({ ...p, [k]: v }));
   const setR = (k, v) => setResult(p => ({ ...p, [k]: v }));
 
   const refresh = useCallback(async () => {
     try {
-      const [h, p, n, l, pr] = await Promise.all([getHpa(), getPods('app'), getNodes(), getLoadStatus(), getProbeStatus()]);
+      const [h, p, n, l, pr, d, ev, mt] = await Promise.all([
+        getHpa(), getPods('app'), getNodes(), getLoadStatus(), getProbeStatus(),
+        getDeployments(), getEvents(15), getPodMetrics(),
+      ]);
       setHpa(h.data); setPods(p.data); setNodes(n.data);
       setLoad(l.data.running); setProbe(pr.data);
+      setDeployments(d.data); setEvents(ev.data); setMetrics(mt.data);
+      const now = new Date();
+      const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+      setCpuHistory(prev => [...prev.slice(-35), { time: t, cpu: h.data.currentCpuPercent || 0, replicas: h.data.currentReplicas || 0 }]);
     } catch {}
   }, []);
 
   useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t); }, [refresh]);
+
+  // 로드밸런싱 데모 — /api/whoami 12회 호출 → Pod별 분배 집계
+  const runLbTest = async () => {
+    if (lbRunning.current) return;
+    lbRunning.current = true;
+    setL('lb', true);
+    const counts = {};
+    let total = 0;
+    try {
+      for (let i = 0; i < 12; i++) {
+        const res = await getWhoami();
+        const pod = res.data.podName || 'unknown';
+        counts[pod] = (counts[pod] || 0) + 1;
+        total++;
+        setLbStats({ counts: { ...counts }, total });
+      }
+    } catch (e) { setR('lb', { ok: false, msg: e.message }); }
+    finally { setL('lb', false); lbRunning.current = false; }
+  };
 
   const act = async (key, fn, msg) => {
     setL(key, true); setR(key, '');
@@ -182,6 +257,71 @@ export default function K8sFeatures() {
             {result.stop && <div className={`result-box ${result.stop.ok ? 'success' : 'error'}`}>{result.stop.msg}</div>}
           </div>
         </div>
+
+        {/* CPU 실시간 추이 차트 */}
+        {cpuHistory.length > 1 && (
+          <div style={{ marginTop: '1rem' }}>
+            <div style={{ fontFamily: 'var(--mono)', fontSize: '.58rem', color: 'var(--text2)', letterSpacing: '.08em', marginBottom: '.4rem' }}>
+              CPU UTILIZATION — LIVE (5s interval · 최근 3분)
+            </div>
+            <ResponsiveContainer width="100%" height={150}>
+              <AreaChart data={cpuHistory} margin={{ top: 4, right: 8, bottom: 0, left: -18 }}>
+                <defs>
+                  <linearGradient id="cpuGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.25} />
+                    <stop offset="100%" stopColor="var(--accent)" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="time" tick={{ fontSize: 9, fontFamily: 'var(--mono)', fill: 'var(--text2)' }} interval="preserveStartEnd" />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 9, fontFamily: 'var(--mono)', fill: 'var(--text2)' }} />
+                <Tooltip contentStyle={{ fontSize: 11, fontFamily: 'var(--mono)', borderRadius: 8, border: '1px solid var(--border)' }} />
+                <ReferenceLine y={hpa?.targetCpuPercent || 60} stroke="var(--danger)" strokeDasharray="4 4"
+                  label={{ value: `target ${hpa?.targetCpuPercent || 60}%`, fontSize: 9, fill: 'var(--danger)', position: 'insideTopRight' }} />
+                <Area type="monotone" dataKey="cpu" stroke="var(--accent)" strokeWidth={2} fill="url(#cpuGrad)" isAnimationActive={false} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      {/* 배포 버전 / Rolling Update */}
+      <div className="card" style={{ marginBottom: '1rem' }}>
+        <div className="card-title">DEPLOYMENT VERSION — Rolling Update 상태</div>
+        <div style={{ fontFamily: 'var(--mono)', fontSize: '.65rem', color: 'var(--text2)', marginBottom: '.75rem', lineHeight: 1.7 }}>
+          현재 배포된 이미지 태그(Git SHA)와 Rolling Update 진행 상태입니다. Jenkins 빌드 후 ArgoCD Sync 시 태그가 변경됩니다.
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '.6rem' }}>
+          {deployments.map(dep => <DeploymentRow key={dep.name} dep={dep} />)}
+          {deployments.length === 0 && (
+            <div style={{ textAlign: 'center', fontFamily: 'var(--mono)', fontSize: '.73rem', color: 'var(--text2)', padding: '1rem' }}>로딩 중...</div>
+          )}
+        </div>
+      </div>
+
+      {/* 로드밸런싱 테스트 */}
+      <div className="card" style={{ marginBottom: '1rem' }}>
+        <div className="card-title">LOAD BALANCING — 요청 분배 확인</div>
+        <div style={{ fontFamily: 'var(--mono)', fontSize: '.65rem', color: 'var(--text2)', marginBottom: '.75rem', lineHeight: 1.7 }}>
+          <code>/api/whoami</code>를 12회 호출해 어떤 Backend Pod가 요청을 처리했는지 집계합니다. Service가 여러 Replica로 트래픽을 분산하는 것을 확인할 수 있습니다.
+        </div>
+        <button className="btn btn-primary" disabled={loading.lb} onClick={runLbTest}>
+          {loading.lb ? <><span className="spinner" /> 요청 전송 중 ({lbStats?.total || 0}/12)</> : '⇄ 12회 요청 전송'}
+        </button>
+        {result.lb && !result.lb.ok && <div className="result-box error" style={{ marginTop: '.6rem' }}>{result.lb.msg}</div>}
+        {lbStats && (
+          <div style={{ marginTop: '.85rem', display: 'flex', flexDirection: 'column', gap: '.45rem' }}>
+            {Object.entries(lbStats.counts).map(([pod, cnt]) => (
+              <div key={pod} style={{ display: 'flex', alignItems: 'center', gap: '.6rem' }}>
+                <span style={{ fontFamily: 'var(--mono)', fontSize: '.63rem', width: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={pod}>{pod}</span>
+                <div style={{ flex: 1, height: '14px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
+                  <div style={{ width: `${(cnt / lbStats.total) * 100}%`, height: '100%', background: 'var(--accent)', borderRadius: '4px', transition: 'width .3s ease' }} />
+                </div>
+                <span style={{ fontFamily: 'var(--mono)', fontSize: '.66rem', fontWeight: 700, width: '70px', textAlign: 'right' }}>{cnt}회 ({Math.round((cnt / lbStats.total) * 100)}%)</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Probe Tests */}
@@ -223,6 +363,51 @@ export default function K8sFeatures() {
           {pods.length === 0 && (
             <div style={{ gridColumn: '1/-1', textAlign: 'center', fontFamily: 'var(--mono)', fontSize: '.73rem', color: 'var(--text2)', padding: '1.5rem' }}>로딩 중...</div>
           )}
+        </div>
+      </div>
+
+      {/* Pod 리소스 사용량 (metrics-server) */}
+      <div className="card" style={{ marginBottom: '1rem' }}>
+        <div className="card-title">POD RESOURCE USAGE — metrics-server</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '.65rem' }}>
+          {metrics.map(m => (
+            <div key={m.podName} style={{ background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '9px', padding: '.7rem', display: 'flex', flexDirection: 'column', gap: '.4rem' }}>
+              <div style={{ fontFamily: 'var(--mono)', fontSize: '.62rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.podName}>{m.podName}</div>
+              <MetricBar label="CPU" value={m.cpuMilli} max={500} unit="m" color="var(--accent)" />
+              <MetricBar label="MEM" value={m.memoryMi} max={1024} unit="Mi" color="var(--success)" />
+            </div>
+          ))}
+          {metrics.length === 0 && (
+            <div style={{ gridColumn: '1/-1', textAlign: 'center', fontFamily: 'var(--mono)', fontSize: '.73rem', color: 'var(--text2)', padding: '1rem' }}>로딩 중...</div>
+          )}
+        </div>
+      </div>
+
+      {/* K8s Events */}
+      <div className="card" style={{ marginBottom: '1rem' }}>
+        <div className="card-title">K8S EVENTS — app namespace</div>
+        <div style={{ fontFamily: 'var(--mono)', fontSize: '.65rem', color: 'var(--text2)', marginBottom: '.6rem', lineHeight: 1.7 }}>
+          Probe 실패·Pod 삭제 테스트 후 여기서 K8s가 수행한 동작(Killing → Scheduled → Started)을 확인하세요.
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="data-table">
+            <thead>
+              <tr><th>TYPE</th><th>REASON</th><th>OBJECT</th><th>MESSAGE</th></tr>
+            </thead>
+            <tbody>
+              {events.map((ev, i) => (
+                <tr key={i}>
+                  <td><span className={`badge ${ev.type === 'Warning' ? 'badge-warning' : 'badge-info'}`}>{ev.type}</span></td>
+                  <td style={{ fontFamily: 'var(--mono)', fontSize: '.63rem', fontWeight: 600 }}>{ev.reason}</td>
+                  <td style={{ fontFamily: 'var(--mono)', fontSize: '.6rem', color: 'var(--text2)' }}>{ev.object}</td>
+                  <td style={{ fontFamily: 'var(--mono)', fontSize: '.6rem' }}>{ev.message}</td>
+                </tr>
+              ))}
+              {events.length === 0 && (
+                <tr><td colSpan="4" style={{ textAlign: 'center', fontFamily: 'var(--mono)', fontSize: '.7rem', color: 'var(--text2)', padding: '1rem' }}>이벤트 없음</td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 

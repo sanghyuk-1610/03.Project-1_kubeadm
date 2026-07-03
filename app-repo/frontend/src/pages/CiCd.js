@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { getJenkinsStatus, triggerJenkins, getArgoCDStatus, triggerArgoCD } from '../api';
+import { getJenkinsStatus, triggerJenkins, getArgoCDStatus, triggerArgoCD, getDeployments } from '../api';
 
 /* ── Pipeline Steps Config ───────────────────────────────── */
 const PIPELINE = [
@@ -85,10 +85,12 @@ export default function CiCd() {
   const setL = (k, v) => setLoading(p => ({ ...p, [k]: v }));
   const setR = (k, v) => setResults(p => ({ ...p, [k]: v }));
 
+  const [deployments, setDeployments] = useState([]);
+
   const refresh = useCallback(async () => {
     try {
-      const [j, a] = await Promise.all([getJenkinsStatus(), getArgoCDStatus()]);
-      setJenkins(j.data); setArgocd(a.data);
+      const [j, a, d] = await Promise.all([getJenkinsStatus(), getArgoCDStatus(), getDeployments()]);
+      setJenkins(j.data); setArgocd(a.data); setDeployments(d.data);
     } catch {}
   }, []);
 
@@ -253,6 +255,45 @@ export default function CiCd() {
           {results.argocd && (
             <div className={`result-box ${results.argocd.ok ? 'success' : 'error'}`}>{results.argocd.msg}</div>
           )}
+        </div>
+      </div>
+
+      {/* 배포 버전 비교 (Git SHA) */}
+      <div className="card" style={{ marginTop: '1rem' }}>
+        <div className="card-title">DEPLOYED VERSION — Git SHA 비교</div>
+        <div style={{ fontFamily: 'var(--mono)', fontSize: '.65rem', color: 'var(--text2)', marginBottom: '.75rem', lineHeight: 1.7 }}>
+          클러스터에 실제 배포된 이미지 태그와 ArgoCD가 추적 중인 Git Revision을 비교합니다. 일치하면 GitOps 상태가 최신입니다.
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="data-table">
+            <thead>
+              <tr><th>DEPLOYMENT</th><th>배포된 IMAGE TAG</th><th>ARGOCD REVISION</th><th>READY</th><th>상태</th></tr>
+            </thead>
+            <tbody>
+              {deployments.map(dep => {
+                const argoRev = (argocd?.revision || '').substring(0, 7);
+                const matched = argoRev && dep.imageTag.startsWith(argoRev);
+                return (
+                  <tr key={dep.name}>
+                    <td style={{ fontWeight: 600 }}>{dep.name}</td>
+                    <td className="mono" style={{ color: 'var(--accent)' }}>{dep.imageTag}</td>
+                    <td className="mono">{argoRev || '—'}</td>
+                    <td className="mono">{dep.ready}/{dep.desired}</td>
+                    <td>
+                      {dep.rollingUpdate
+                        ? <span className="badge badge-warning">ROLLING UPDATE</span>
+                        : matched
+                          ? <span className="badge badge-success">IN SYNC</span>
+                          : <span className="badge badge-info">DEPLOYED</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+              {deployments.length === 0 && (
+                <tr><td colSpan="5" style={{ textAlign: 'center', fontFamily: 'var(--mono)', fontSize: '.7rem', color: 'var(--text2)', padding: '1rem' }}>로딩 중...</td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 

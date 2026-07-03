@@ -1,0 +1,21 @@
+spring:
+  datasource:
+    url: jdbc:mysql://mysql:3306/demodb?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
+    username: demo
+    password: demo1234
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  data:
+    redis:
+      host: redis
+      port: 6379
+
+# K8s API Mock 모드 (로컬에서는 실제 K8s 없음)
+app:
+  mode: local
+  jenkins:
+    url: http://localhost:30001
+    token: mock-token
+  argocd:
+    url: http://localhost:30002
+    token: mock-token

@@ -45,6 +45,11 @@ class VisitorController {
     public ResponseEntity<List<Visitor>> getAll() {
         return ResponseEntity.ok(visitorService.findAll());
     }
+
+    @GetMapping("/stats")
+    public ResponseEntity<Map<String, Object>> stats() {
+        return ResponseEntity.ok(visitorService.stats());
+    }
 }
 
 // ──────────── Orders ────────────
@@ -113,6 +118,11 @@ class ProductController {
         productService.clearCache();
         return ResponseEntity.ok(Map.of("message", "Cache cleared"));
     }
+
+    @GetMapping("/cache/info")
+    public ResponseEntity<Map<String, Object>> cacheInfo() {
+        return ResponseEntity.ok(productService.cacheInfo());
+    }
 }
 
 // ──────────── K8s Infra ────────────
@@ -160,6 +170,56 @@ class InfraController {
     @GetMapping("/load/status")
     public ResponseEntity<Map<String, Object>> loadStatus() {
         return ResponseEntity.ok(Map.of("running", loadTestService.isLoadRunning()));
+    }
+
+    @GetMapping("/deployments")
+    public ResponseEntity<List<Map<String, Object>>> getDeployments(
+            @RequestParam(defaultValue = "app") String namespace) {
+        return ResponseEntity.ok(k8sService.getDeployments(namespace));
+    }
+
+    @GetMapping("/events")
+    public ResponseEntity<List<Map<String, Object>>> getEvents(
+            @RequestParam(defaultValue = "app") String namespace,
+            @RequestParam(defaultValue = "20") int limit) {
+        return ResponseEntity.ok(k8sService.getEvents(namespace, limit));
+    }
+
+    @GetMapping("/metrics")
+    public ResponseEntity<List<Map<String, Object>>> getPodMetrics(
+            @RequestParam(defaultValue = "app") String namespace) {
+        return ResponseEntity.ok(k8sService.getPodMetrics(namespace));
+    }
+}
+
+// ──────────── System (요청 처리 Pod 확인 — 로드밸런싱 시연) ────────────
+@RestController
+@RequestMapping("/api/whoami")
+class SystemController {
+    @org.springframework.beans.factory.annotation.Value("${app.mode:local}")
+    private String appMode;
+
+    @GetMapping
+    public ResponseEntity<Map<String, Object>> whoami() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        String hostname;
+        String podIP;
+        try {
+            java.net.InetAddress addr = java.net.InetAddress.getLocalHost();
+            hostname = addr.getHostName();
+            podIP = addr.getHostAddress();
+        } catch (Exception e) {
+            hostname = "unknown";
+            podIP = "unknown";
+        }
+        long uptimeMs = java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime();
+        m.put("podName", hostname);
+        m.put("podIP", podIP);
+        m.put("mode", appMode);
+        m.put("javaVersion", System.getProperty("java.version"));
+        m.put("uptimeSeconds", uptimeMs / 1000);
+        m.put("servedAt", java.time.OffsetDateTime.now().toString());
+        return ResponseEntity.ok(m);
     }
 }
 

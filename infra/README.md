@@ -1,4 +1,4 @@
-### Project1 시나리오 Infra 명세서
+### 시나리오 Infra 명세서
 
 ---
 
@@ -12,7 +12,7 @@
 - **소요 기간** : ?
 - **소모 비용 : ?**
 
-2. **AWS Infra Resource 명세(Terraform 구성)**
+1. **AWS Infra Resource 명세(Terraform 구성)**
 
 - 고가용성(HA) 확보를 위해 멀티 AZ를 필수 조건으로 진행
   - **A. Network Layer(VPC & Subnet)**
@@ -40,7 +40,7 @@
       - Key Pair : 필수
     - **K8s Master Node :**
       - 수량 : 1대 (Private Subnet에 위치, Bastion 통해서 접근)
-      - Type : `t3.medium`
+      - Type : `t3.large`
     - **K8s Worker Nodes :**
       - 수량 : 3대 (Private Subnet 가용 영역별 분산 배치)
       - Type : `t3.large`
@@ -49,7 +49,7 @@
       - 수량 : 1대(Private Subnet 위치)
       - Type: `t3.large` (Jenkins Build 시 CPU/RAM 소모가 높음)
       - 역할 : Jenkins, ArgoCD Pod 수용(K8s Taint/NodeSelector를 통해 분리 배포)
-  - **C. Domain & Security**
+  - **C. Domain & Security(Domain 연결은 인프라 생성 후 수동으로 진행)**
     - **Domain** : `hyuk-1610.com` (Route53 Pulbic Hosted Zone)
     - **ACM (Certificate Manager)** : `*.hyuk-1610.com` (Wildcard SSL 인증서 발급)
     - **DNS Record :**
@@ -89,19 +89,41 @@
       - Type : Host Header 기반 Routing
         - jenkins-tg :`jenkins.hyuk-1610.com`
         - argocd-tg : `argocd.hyuk-1610.com`
+    ***
+    - **Target Group 5(Grafana) :**
+      - Type : **Instance** (Worker Node)
+      - Port : **30300 (Node Port)**
+      - Health Check Path : `/api/health`
+    - **Target Group 6(Kibana) :**
+      - Type : **Instance** (Worker Node)
+      - Port : **30561**
+      - Health Check Path : `/api/status`
+    - **Listener Rule :**
+      - Type : Host Header 기반 Routing
+        - grafana-tg :`grafana.hyuk-1610.com`
+        - kibana-tg : `kibana.hyuk-1610.com`
   - **E. Security Group**
     1. **ALB SG** : Inbound `80` , `443`(0.0.0.0/0)
     2. **Bastion SG** : Inbound `22` (관리자 IP Only)
     3. **K8s Node SG (Master & Worker SG 분리)** :
        1. Master :
           - Inbound `22` : from **Bastion SG(**Bastion에서만 SSH 접근 허용**)**
-          - Inbound `6443` : from **Worker SG**
-          - Inbound `10250` : from **Worker SG**
+          - Inbound `6443` : from **Worker, Bastion, Mgmt SG**
+          - Inbound `2379-2380` : from **Master SG**
+          - Inbound `10250,10251,10252` : from **Master SG, Worker SG**
+          - Inbound `179` : from **Master SG, Worker SG**
+          - Inbound `protocol 4` : from **Master SG, Worker SG**
        2. Worker :
           - Inbound `22` : from **Bastion SG(**Bastion에서만 SSH 접근 허용**)**
-          - Inbound `30000-32767` : from **Internal CIDR(ALB Port로 변경)**
+          - Inbound `30080-30081` : from **ALB SG**
           - Inbound `10250` : from **Master SG**
+          - Inbound `179` : from **Master SG, Worker SG**
+          - Inbound `protocol 4` : from **Master SG, Worker SG**
           - Inbound `ALL` : **Worker** to **Worker**
+          - Inbound `ALL` : from **Master, Mgmt SG**
+          - Inbound `30300` : from **ALB SG** (Grafana)
+          - Inbound `30561` : from **ALB SG** (Kibana)
+          - Inbound `30090` : from **ALB SG** (Prometheus)
     4. **Management Worker Node :**
        - Inbound `22` **:** from **Bastion SG**
        - Inbound `30001`**(jenkins) :** from **ALB SG**
@@ -114,24 +136,7 @@
 
 ---
 
-- Observability Infra 명세 (Future Plan)
-  - **Dedicated Monitoring Node (EC2)**
-    - **목적 :**
-      - K8s Cluster(Worker Node)가 죽어도, Log와 Metric을 수집하는 서버는 살아서 원인을 분석해야 함.
-      - 또한, EFK Stack은 Memory 를 많이 먹기 때문에 분리하는게 효율적
-    - **Spec :**
-      - **Type :** `t3.xlarge` or `m5.large` (memory 최적화)
-      - **Disk** : EBS 100GB
-      - **Subnet** : Private
-    - **Software :** Prometheus, Grafana, EFK
-    - **Access :**
-      - **ALB** : e.g. Domain `grafana.hyuk-1610.com` , `kibana.hyuk-1610.com`
-      - Listener Rules : Host Header 기반
-      - Target Group :
-        - Target : Monitoring EC2 Instance
-        - Ports : `30000` (grafana), `5601` (kibana)
-
-2. **Application 및 K8s Architecture**
+1. **Application 및 K8s Architecture**
 
 - Infra 위에 올라갈 소프트웨어 논리 구조
   - **A. 3-Tier Micro services Structure**
@@ -147,17 +152,18 @@
        - **특징 :** 비즈니스 로직 처리, DB/Redis 접속, HPA(AutoScaling) 적용 대상
     3. **Data Store (DB & Cache) :**
        - **Tech** : MySQL 8.0 & Redis 7
-       - **K8s Object** : `StatefulSet` (Replicas : 2)
-       - **Service :** `Headless Service` \*\*\*\*(DNS Domain 제공)
+       - **K8s Object** : `StatefulSet` (Replicas : 1) — 복제 구성 없이 단순화 (데이터 불일치 방지)
+       - **Service :** `Headless Service` (Pod DNS 직접 제공 — `mysql-0.mysql-headless.app.svc.cluster.local`)
        - **특징 :**
-         - **Storage :** `PVC` +`PV` **(**EBS 연동)를 통해 데이터 영구 보존
+         - **Storage :** `PVC` + `PV` (EBS 연동)를 통해 데이터 영구 보존
   - **B. CI/CD Pipeline Architecture**
     - **Jenkins (CI) :**
       - 위치 : K8s Cluster 내부 Pod로 실행
       - 역할 : Git Pull →Test → Build → Docker Push → Manifest Update(Config Repo)
+      - Image Tag : Git Commit Hash (`git rev-parse --short HEAD`)
     - **ArgoCD (CD) :**
       - 위치 : K8s Cluster 내부 Pod
-      - 역할 : Config Repo의 변경 사항을 감지하여 K8s Cluster에 배포(Sync)
+      - 역할 : Config Repo 경로(`config-repo/overlays/prod`)의 변경 사항을 감지하여 K8s Cluster에 배포(Sync)
   - **C. Observability (감시 체계)**
     - **Prometheus** : Cluster Node 및 Pod Metric 수집
     - **Grafana :** 수집된 데이터를 대시보드로 시각화
@@ -166,7 +172,7 @@
       - **Fluentd/Fluentbit :** Log 수집기 (DaemonSet으로 모든 Node에 배포)
       - **Kibana :** 시각화 대시보드 (Deployment로 배포)
 
-3. 전체 트래픽 흐름 (Traffic Flow)
+1. 전체 트래픽 흐름 (Traffic Flow)
 
 - 사용자가 내가 설정할 도메인(e.g. `www.shop-master.com`)에 접속했을때의 흐름
   1. **User** -> `www.shop-master.com` 접속 -> **ALB** -> **TG-Web(30080)** -> **Frontend Pod**
@@ -174,19 +180,3 @@
   3. **User 브라우저**가 로그인 버튼 클릭 -> `shop.com/api/login` 요청
   4. **ALB** (Path `/api/*` 감지) -> **TG-API(30081)** -> **Worker Node** -> **Backend Service** -> **Backend Pod**
   5. **Backend Pod** -> **DB** 조회 후 응답
-
-### [Enterprise 3-Tier MSA 아키텍처 및 Full-Cycle 자동화]
-
-이 프로젝트의 목표는 단순한 배포를 넘어, **수백만 명의 사용자를 수용할 수 있는 고가용성(High Availability) 및 장애 복구(DR) 능력을 갖춘 표준 인프라**를 완성하는 것.
-
-- **프로젝트 시나리오:** 대규모 트래픽이 발생하는 '이커머스 플랫폼'의 백엔드 시스템 구축.
-- **핵심 아키텍처:**
-  - **Frontend:** React/Next.js (Static Hosting + SSR)
-  - **Backend API:** Java/Spring Boot (RESTful API)
-  - **Database/Cache:** MySQL (StatefulSet) & Redis (In-memory Cache)
-- **프로젝트 범위 (설계-구축-심화-고도화):**
-  1. **IaC 기반 인프라 구축:** Terraform으로 VPC, Subnet, ALB, EKS(또는 EC2 기반 K8s)를 코드로 프로비저닝.
-  2. **Full GitOps Pipeline:** Jenkins(CI)와 ArgoCD(CD)를 연동하여 코드 수정부터 배포까지 100% 자동화.
-  3. **운영 안정성 고도화:** HPA(Auto Scaling) 최적화, Pod Topology Spread(고가용성 배치), PDB(안정적 배포 보장) 설정.
-  4. **Full-Stack 모니터링:** Prometheus/Grafana를 통한 메트릭 시각화 및 Loki/Fluentbit를 이용한 중앙 집중형 로그 관리 시스템 구축.
-  5. **부하 테스트 및 튜닝:** Locust 등을 활용해 트래픽 부하를 가하고, 병목 현상을 찾아 인프라 파라미터 최적화.

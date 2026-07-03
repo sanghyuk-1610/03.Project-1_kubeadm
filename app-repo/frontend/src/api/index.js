@@ -9,6 +9,7 @@ const api = axios.create({
 export const createVisitor = (name, purpose) =>
   api.post('/visitors', { name, purpose });
 export const getVisitors = () => api.get('/visitors');
+export const getVisitorStats = () => api.get('/visitors/stats');
 
 // ── Orders ──
 export const createOrder = () => api.post('/orders');
@@ -20,6 +21,7 @@ export const createBulkOrders = (count = 1000) =>
 export const getProductsFromDb = () => api.get('/products/db');
 export const getProductsCached = () => api.get('/products');
 export const clearProductCache = () => api.delete('/products/cache');
+export const getCacheInfo = () => api.get('/products/cache/info');
 
 // ── K8s ──
 export const getNodes = () => api.get('/infra/nodes');
@@ -31,6 +33,13 @@ export const deletePod = (namespace, podName) =>
 export const startLoad = () => api.post('/infra/load/start');
 export const stopLoad = () => api.post('/infra/load/stop');
 export const getLoadStatus = () => api.get('/infra/load/status');
+export const getDeployments = () => api.get('/infra/deployments');
+export const getEvents = (limit = 20) =>
+  api.get('/infra/events', { params: { limit } });
+export const getPodMetrics = () => api.get('/infra/metrics');
+
+// ── System ──
+export const getWhoami = () => api.get('/whoami');
 
 // ── Probe Test ──
 export const setLivenessFail = () => api.post('/test/probe/liveness/fail');

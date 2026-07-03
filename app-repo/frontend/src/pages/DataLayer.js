@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine,
+         PieChart, Pie } from 'recharts';
 import { createOrder, getOrders, createBulkOrders,
-         getProductsFromDb, getProductsCached, clearProductCache, getVisitors } from '../api';
+         getProductsFromDb, getProductsCached, clearProductCache, getVisitors,
+         getCacheInfo, getVisitorStats } from '../api';
+
+const PIE_COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#7c3aed'];
 
 /* ── Latency Indicator ──────────────────────────────────── */
 function LatencyBadge({ ms, label, type }) {
@@ -36,6 +40,8 @@ export default function DataLayer() {
   const [results, setResults] = useState({});
   const [loading, setLoading] = useState({});
   const [lastCache, setLastCache] = useState(null);
+  const [cacheInfo, setCacheInfo] = useState(null);
+  const [visitorStats, setVisitorStats] = useState(null);
 
   const setLoad = (k, v) => setLoading(p => ({ ...p, [k]: v }));
   const setRes  = (k, v) => setResults(p => ({ ...p, [k]: v }));
@@ -43,6 +49,11 @@ export default function DataLayer() {
   useEffect(() => {
     getVisitors().then(r => setVisitors(r.data)).catch(() => {});
     getOrders().then(r => setOrders(r.data.orders || [])).catch(() => {});
+    getVisitorStats().then(r => setVisitorStats(r.data)).catch(() => {});
+    const refreshCache = () => getCacheInfo().then(r => setCacheInfo(r.data)).catch(() => {});
+    refreshCache();
+    const t = setInterval(refreshCache, 5000);
+    return () => clearInterval(t);
   }, []);
 
   const act = async (key, fn) => {
@@ -87,12 +98,14 @@ export default function DataLayer() {
       pushChart(hit ? 'Cache HIT' : 'Cache MISS', data.elapsedMs, color, hit ? 'hit' : 'miss');
       setLastCache({ type: hit ? 'hit' : 'miss', ms: data.elapsedMs, source: data.source });
     }
+    getCacheInfo().then(r => setCacheInfo(r.data)).catch(() => {});
   };
 
   const handleClearCache = async () => {
     await act('clearCache', clearProductCache);
     setCacheData([]);
     setLastCache(null);
+    getCacheInfo().then(r => setCacheInfo(r.data)).catch(() => {});
   };
 
   const pushChart = (label, ms, color, type) => {
@@ -213,6 +226,24 @@ export default function DataLayer() {
             </button>
           </div>
 
+          {/* 캐시 키 상태 (TTL) */}
+          {cacheInfo && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '.6rem', background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '8px', padding: '.55rem .8rem', marginBottom: '.75rem' }}>
+              <span className={`badge ${cacheInfo.cached ? 'badge-success' : 'badge-warning'}`}>
+                {cacheInfo.cached ? 'CACHED' : 'EMPTY'}
+              </span>
+              <span style={{ fontFamily: 'var(--mono)', fontSize: '.63rem', color: 'var(--text2)' }}>key: {cacheInfo.key}</span>
+              {cacheInfo.cached && cacheInfo.ttlSeconds >= 0 && (
+                <span style={{ fontFamily: 'var(--mono)', fontSize: '.63rem', fontWeight: 700, color: 'var(--accent)', marginLeft: 'auto' }}>
+                  TTL {Math.floor(cacheInfo.ttlSeconds / 60)}m {cacheInfo.ttlSeconds % 60}s
+                </span>
+              )}
+              {!cacheInfo.cached && (
+                <span style={{ fontFamily: 'var(--mono)', fontSize: '.6rem', color: 'var(--text3)', marginLeft: 'auto' }}>다음 조회는 MISS</span>
+              )}
+            </div>
+          )}
+
           {/* Last result indicator */}
           {lastCache && (
             <div style={{ display: 'flex', gap: '.5rem', marginBottom: '.75rem' }}>
@@ -279,6 +310,40 @@ export default function DataLayer() {
       {/* Visitors */}
       <div className="card">
         <div className="card-title">VISITOR LOG (MySQL visitors 테이블)</div>
+
+        {/* 방문 목적 분포 */}
+        {visitorStats && Object.keys(visitorStats.byPurpose || {}).length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+            <div style={{ width: '200px', height: '160px' }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={Object.entries(visitorStats.byPurpose).map(([name, value]) => ({ name, value }))}
+                    dataKey="value" nameKey="name" cx="50%" cy="50%"
+                    innerRadius={38} outerRadius={62} paddingAngle={3} isAnimationActive={false}>
+                    {Object.keys(visitorStats.byPurpose).map((_, i) => (
+                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip contentStyle={{ fontSize: 11, fontFamily: 'var(--mono)', borderRadius: 8, border: '1px solid var(--border)' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '.4rem' }}>
+              <div style={{ fontFamily: 'var(--mono)', fontSize: '.58rem', color: 'var(--text2)', letterSpacing: '.08em', marginBottom: '.2rem' }}>
+                방문 목적 분포 · 오늘 {visitorStats.today}명 / 전체 {visitorStats.total}명
+              </div>
+              {Object.entries(visitorStats.byPurpose).map(([name, cnt], i) => (
+                <div key={name} style={{ display: 'flex', alignItems: 'center', gap: '.45rem' }}>
+                  <span style={{ width: '9px', height: '9px', borderRadius: '3px', background: PIE_COLORS[i % PIE_COLORS.length], display: 'inline-block', flexShrink: 0 }} />
+                  <span style={{ fontSize: '.72rem' }}>{name}</span>
+                  <span style={{ fontFamily: 'var(--mono)', fontSize: '.68rem', fontWeight: 700, color: 'var(--accent)' }}>{cnt}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div style={{ overflowX: 'auto' }}>
           <table className="data-table">
             <thead>

@@ -20,14 +20,14 @@ module "worker_alb" {
       name              = "web-tg"
       port              = var.web_app_port
       protocol          = "HTTP"
-      health_check_path = "/"
+      health_check_path = "/healthz"
     }
 
     api_tg = {
       name              = "api-tg"
       port              = var.api_app_port
       protocol          = "HTTP"
-      health_check_path = "/"
+      health_check_path = "/healthz"
     }
 
     jenkins_tg = {

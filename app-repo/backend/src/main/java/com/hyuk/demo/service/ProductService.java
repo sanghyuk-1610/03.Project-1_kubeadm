@@ -9,7 +9,10 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
@@ -41,6 +44,21 @@ public class ProductService {
     public boolean isCached() {
         Boolean hasKey = redisTemplate.hasKey("products::all");
         return Boolean.TRUE.equals(hasKey);
+    }
+
+    // 캐시 키 상태 조회 (키 존재 여부 + TTL)
+    public Map<String, Object> cacheInfo() {
+        Map<String, Object> info = new LinkedHashMap<>();
+        boolean cached = isCached();
+        info.put("cached", cached);
+        info.put("key", "products::all");
+        if (cached) {
+            Long ttl = redisTemplate.getExpire("products::all", TimeUnit.SECONDS);
+            info.put("ttlSeconds", ttl != null ? ttl : -1);
+        } else {
+            info.put("ttlSeconds", -2);
+        }
+        return info;
     }
 
     // 초기 상품 데이터 세팅

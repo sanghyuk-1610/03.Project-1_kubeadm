@@ -54,21 +54,27 @@ AWS 3-Tier 인프라 및 Kubernetes 클러스터를 시각화하고, 핵심 DevO
 
 ### K8s Features (`/app/k8s`)
 
-1. **HPA 테스트** — 현재 Replicas·CPU% 표시 / `[부하 발생]`→ CPU 스파이크 → Scale-Out 확인 / Scale-Down (Stabilization Window 5분)
-2. **Probe 테스트** — Liveness·Readiness 현재 상태 표시 / 실패 유발 버튼 → Pod 재시작·Endpoint 제거 확인 / 정상 복구 버튼
-3. **Self-Healing 테스트** — `[Pod 강제 삭제]` → ReplicaSet 자동 복구 확인 / 삭제 전·후 Pod 이름 실시간 표시
-4. **배포 버전 확인** — Frontend·Backend 현재 Git SHA 표시 / Rolling Update 진행 상태 표시
+1. **HPA 테스트** — 현재 Replicas·CPU% 표시 / `[부하 발생]`→ CPU 스파이크 → Scale-Out 확인 / Scale-Down (Stabilization Window 5분) / **CPU 사용률 실시간 Area 차트** (5초 간격, target 라인 표시)
+2. **배포 버전 확인** — Frontend·Backend Deployment의 이미지 태그(Git SHA) 표시 / Rolling Update 진행 상태 (updated/ready/available) 실시간 표시
+3. **로드밸런싱 테스트** — `/api/whoami` 12회 호출 → 요청을 처리한 Backend Pod별 분배 비율 시각화
+4. **Probe 테스트** — Liveness·Readiness 현재 상태 표시 / 실패 유발 버튼 → Pod 재시작·Endpoint 제거 확인 / 정상 복구 버튼
+5. **Self-Healing 테스트** — `[Pod 강제 삭제]` → ReplicaSet 자동 복구 확인 / 삭제 전·후 Pod 이름 실시간 표시
+6. **Pod 리소스 사용량** — metrics-server 기반 Pod별 CPU(m)·Memory(Mi) 바 시각화
+7. **K8s 이벤트 피드** — app namespace 최근 이벤트 (Killing → Scheduled → Started 등 K8s 동작 실시간 확인)
 
 ### Data Layer (`/app/data`)
 
 1. **MySQL 테스트** — Write 1건 · Read 전체 · 대량 Insert 1,000건 · 소요시간 표시 / `visitors` 테이블 실시간 조회
 2. **Redis Cache 테스트** — Cache Miss(DB 직접) vs Hit(Redis) 응답속도 비교 / Recharts Bar 차트 시각화 / `[Cache 초기화]`로 Flush 후 Miss 상태 리셋
+3. **캐시 키 상태** — `products::all` 키 존재 여부 + 남은 TTL 실시간 표시 (5초 갱신)
+4. **방문 통계** — 방문 목적별 분포 Pie 차트 / 오늘·전체 방문자 수
 
 ### CI/CD Pipeline (`/app/cicd`)
 
 1. **Jenkins** — 마지막 빌드 번호·결과·소요시간 / `[빌드 트리거]` → 진행 상태 실시간 폴링
 2. **ArgoCD** — Sync 상태 / `[Sync 트리거]` → 결과 표시 / 배포된 SHA vs 현재 SHA 비교
 3. **파이프라인 시각화** — `Git Push → Jenkins Build → ECR Push → ArgoCD Sync → Deploy` 각 단계 완료 여부 표시
+4. **배포 버전 비교** — 클러스터에 배포된 이미지 태그 vs ArgoCD Revision 비교 테이블 (IN SYNC / ROLLING UPDATE 상태 뱃지)
 
 ---
 
@@ -110,6 +116,7 @@ AWS 3-Tier 인프라 및 Kubernetes 클러스터를 시각화하고, 핵심 DevO
 ```
 POST /api/visitors          방문자 기록 저장
 GET  /api/visitors          방문자 전체 조회
+GET  /api/visitors/stats    방문 통계 (총 방문 / 오늘 방문 / 목적별 집계)
 ```
 
 ### 주문 (MySQL 테스트)
@@ -123,9 +130,10 @@ POST /api/orders/bulk       1,000건 대량 INSERT
 ### 상품 (Redis Cache 테스트)
 
 ```
-GET    /api/products/db     상품 조회 (DB 직접 — Cache Miss)
-GET    /api/products        상품 조회 (Spring Cache — 첫 호출 Miss, 이후 Hit)
-DELETE /api/products/cache  Cache 초기화 (Redis Flush)
+GET    /api/products/db         상품 조회 (DB 직접 — Cache Miss)
+GET    /api/products            상품 조회 (Spring Cache — 첫 호출 Miss, 이후 Hit)
+DELETE /api/products/cache      Cache 초기화 (Redis Flush)
+GET    /api/products/cache/info 캐시 키 상태 조회 (존재 여부 + TTL)
 ```
 
 ### K8s
@@ -134,6 +142,9 @@ DELETE /api/products/cache  Cache 초기화 (Redis Flush)
 GET  /api/infra/nodes         Node 상태 조회
 GET  /api/infra/pods          Pod 전체 현황 조회
 GET  /api/infra/hpa           HPA 상태 조회
+GET  /api/infra/deployments   Deployment 배포 버전(이미지 태그) · Rolling Update 상태
+GET  /api/infra/events        K8s Event 목록 (app namespace, 최신순)
+GET  /api/infra/metrics       Pod별 CPU/Memory 사용량 (metrics-server)
 POST /api/infra/pods/delete   Pod 강제 삭제 (Self-Healing 테스트)
 POST /api/infra/load/start    CPU 부하 발생 (HPA 트리거)
 POST /api/infra/load/stop     CPU 부하 중단
@@ -161,8 +172,9 @@ POST /api/pipeline/argocd/sync     ArgoCD Sync 트리거
 ### System
 
 ```
-GET /healthz    Liveness Probe
-GET /readyz     Readiness Probe
+GET /healthz      Liveness Probe
+GET /readyz       Readiness Probe
+GET /api/whoami   요청 처리 Pod 정보 (Pod 이름·IP·uptime — 로드밸런싱 시연용)
 ```
 
 ---
