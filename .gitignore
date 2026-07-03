@@ -12,3 +12,10 @@ terraform.tfstate.d/
 
 # Ansible - terraform apply로 자동 생성되는 파일
 infra/k8s-ansible/inventory/hosts.ini
+
+# Node
+node_modules/
+
+# Build 산출물
+app-repo/frontend/build/
+app-repo/backend/target/
