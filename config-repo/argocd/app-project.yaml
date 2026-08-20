@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: project1-prod
+  namespace: argocd
+spec:
+  description: "Enterprise 3-Tier MSA Production Project"
+
+  # SSH 형식 - argocd-repo-secret의 url과 정확히 일치해야 함
+  sourceRepos:
+  - "git@github.com:sanghyuk-1610/03.Project-1.git"
+
+  # K8s 명세 기준: app namespace에만 배포 허용
+  destinations:
+  - namespace: app
+    server: https://kubernetes.default.svc
+
+  # Deployment, Service, StatefulSet, HPA, PDB 등 전부 사용하므로 전체 허용
+  clusterResourceWhitelist:
+  - group: '*'
+    kind: '*'
