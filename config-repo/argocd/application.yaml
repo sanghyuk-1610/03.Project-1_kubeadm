@@ -4,14 +4,11 @@ metadata:
   name: project1-prod-app
   namespace: argocd
 spec:
-  # 위에서 만든 AppProject에 소속
   project: project1-prod
 
   source:
-    # argocd-repo-secret과 동일한 SSH 형식이어야 인증이 매칭됨
     repoURL: git@github.com:sanghyuk-1610/03.Project-1.git
     targetRevision: main
-    # Jenkins가 patch 파일을 업데이트하는 바로 그 경로
     path: config-repo/overlays/prod
 
   destination:
@@ -19,7 +16,8 @@ spec:
     namespace: app
 
   syncPolicy:
-    # 아직 automated 블록 없음 - 5단계(Auto-Sync/Self-Healing)에서 별도로 켤 예정
-    # 지금은 리소스가 제대로 인식되는지부터 수동으로 확인하기 위함
+    automated:
+      prune: true       # Git에서 삭제된 리소스는 클러스터에서도 삭제
+      selfHeal: true     # 클러스터 수동 변경 시 Git 상태로 자동 복구
     syncOptions:
     - CreateNamespace=true
