@@ -3,10 +3,11 @@
 # Master / Worker 3대 / Mgmt — 5대 동일하게 적용
 # ────────────────────────────────────────────────────────────────────────────
 - name: Play 1 - 전체 Node 공통 사전 설정
-  hosts: k8s:mgmt   # k8s = masters + workers, mgmt 별도 추가
+  hosts: k8s:mgmt
   become: true
+  vars:
+    ecr_cred_provider_url: "https://amazon-eks.s3.us-west-2.amazonaws.com/1.30.0/2024-05-12/bin/linux/amd64/ecr-credential-provider"
   tasks:
-
     - name: apt update & upgrade
       apt:
         update_cache: yes
@@ -63,7 +64,7 @@
       file:
         path: /etc/apt/keyrings
         state: directory
-        mode: '0755'
+        mode: "0755"
 
     - name: Docker GPG 키 등록
       shell: |
@@ -97,8 +98,8 @@
       # kubelet과 Containerd의 cgroup 드라이버를 systemd로 통일
       replace:
         path: /etc/containerd/config.toml
-        regexp: 'SystemdCgroup = false'
-        replace: 'SystemdCgroup = true'
+        regexp: "SystemdCgroup = false"
+        replace: "SystemdCgroup = true"
 
     - name: Containerd 재시작 및 자동 시작 등록
       systemd:
@@ -140,16 +141,60 @@
         - kubelet
         - kubeadm
         - kubectl
+    # ECR Credential Provider 설정
+    # kubelet은 IAM Role만으로는 ECR 인증을 못 함.
+    # 별도 플러그인 바이너리를 설치하고 kubelet에 알려줘야 함.
 
+    - name: credential provider 바이너리 디렉토리 생성
+      file:
+        path: /etc/kubernetes/image-credential-provider
+        state: directory
+        mode: "0755"
+
+    - name: ecr-credential-provider 바이너리 설치
+      get_url:
+        url: "{{ ecr_cred_provider_url }}"
+        dest: /etc/kubernetes/image-credential-provider/ecr-credential-provider
+        mode: "0755"
+
+    - name: credential provider 설정 파일 작성
+      # kubelet에게 "어떤 레지스트리 주소일 때 어떤 플러그인을 부를지" 알려주는 파일
+      copy:
+        dest: /etc/kubernetes/image-credential-provider-config.yaml
+        mode: "0644"
+        content: |
+          apiVersion: kubelet.config.k8s.io/v1
+          kind: CredentialProviderConfig
+          providers:
+            - name: ecr-credential-provider
+              apiVersion: credentialprovider.kubelet.k8s.io/v1
+              matchImages:
+                - "*.dkr.ecr.*.amazonaws.com"
+              defaultCacheDuration: "12h"
+
+    - name: kubelet에 credential provider 플래그 주입
+      # kubeadm이 배포하는 systemd 유닛이 이 파일을 읽어서 KUBELET_EXTRA_ARGS를 kubelet 실행 인자 뒤에 붙여줌
+      copy:
+        dest: /etc/default/kubelet
+        mode: "0644"
+        content: |
+          KUBELET_EXTRA_ARGS=--image-credential-provider-config=/etc/kubernetes/image-credential-provider-config.yaml --image-credential-provider-bin-dir=/etc/kubernetes/image-credential-provider
+      notify: restart kubelet
+
+  handlers:
+    - name: restart kubelet
+      systemd:
+        name: kubelet
+        state: restarted
+      failed_when: false
 
 # ────────────────────────────────────────────────────────────────────────────
 # Play 2. Master Node — kubeadm init
 # ────────────────────────────────────────────────────────────────────────────
 - name: Play 2 - Master Node kubeadm init
-  hosts: masters   # 인벤토리 그룹명 masters (복수)
+  hosts: masters # 인벤토리 그룹명 masters (복수)
   become: true
   tasks:
-
     - name: kubeadm init 실행
       # --pod-network-cidr : Calico 기본값 192.168.0.0/16
       # --cri-socket : Containerd 명시적 지정
@@ -164,7 +209,7 @@
       file:
         path: /root/.kube
         state: directory
-        mode: '0755'
+        mode: "0755"
 
     - name: admin.conf 복사 (kubectl 인증 설정)
       copy:
@@ -173,7 +218,7 @@
         remote_src: yes
         owner: root
         group: root
-        mode: '0600'
+        mode: "0600"
 
     - name: join 명령어 생성
       # Worker/Mgmt Node가 클러스터에 합류할 때 사용하는 명령어
@@ -184,7 +229,6 @@
       set_fact:
         kubeadm_join_command: "{{ join_command.stdout }}"
 
-
 # ────────────────────────────────────────────────────────────────────────────
 # Play 3. Worker / Mgmt Node — kubeadm join
 # ────────────────────────────────────────────────────────────────────────────
@@ -192,22 +236,19 @@
   hosts: workers:mgmt
   become: true
   tasks:
-
     - name: kubeadm join 실행
       # groups['masters'][0] : 인벤토리 그룹명 masters (복수)
       command: "{{ hostvars[groups['masters'][0]]['kubeadm_join_command'] }}"
       args:
         creates: /etc/kubernetes/kubelet.conf
 
-
 # ────────────────────────────────────────────────────────────────────────────
 # Play 4. Master — Node Label / Taint / CNI / Add-on 설치
 # ────────────────────────────────────────────────────────────────────────────
 - name: Play 4 - Post Setup (Label / Taint / CNI / Add-on)
-  hosts: masters   # 인벤토리 그룹명 masters (복수)
+  hosts: masters # 인벤토리 그룹명 masters (복수)
   become: true
   tasks:
-
     # ── Calico CNI 설치 (Node Ready 대기 전에 먼저 설치해야 함) ─────────────
 
     - name: Calico CNI 설치
