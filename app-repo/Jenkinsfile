@@ -6,6 +6,10 @@ pipeline {
         }
     }
 
+    triggers {
+        githubPush()
+    }
+
     environment {
         ECR_REGISTRY = '159607424416.dkr.ecr.ap-northeast-2.amazonaws.com'
         CONFIG_PATH  = 'config-repo/overlays/prod'
