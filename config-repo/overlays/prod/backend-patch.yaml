@@ -8,4 +8,4 @@ spec:
     spec:
       containers:
         - name: backend
-          image: 159607424416.dkr.ecr.ap-northeast-2.amazonaws.com/backend:5a419661
+          image: 159607424416.dkr.ecr.ap-northeast-2.amazonaws.com/backend:087db564
