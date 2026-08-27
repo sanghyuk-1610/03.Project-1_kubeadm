@@ -17,22 +17,38 @@ pipeline {
 
     stages {
 
-stage('Checkout') {
-    steps {
-        container('jnlp') {
-            checkout scm
-            script {
-                env.IMAGE_TAG = sh(
-                    script: 'git rev-parse --short HEAD',
-                    returnStdout: true
-                ).trim()
-                echo "Image Tag: ${env.IMAGE_TAG}"
+        stage('Checkout') {
+            steps {
+                container('jnlp') {
+                    checkout scm
+                    script {
+                        env.IMAGE_TAG = sh(
+                            script: 'git rev-parse --short HEAD',
+                            returnStdout: true
+                        ).trim()
+                        echo "Image Tag: ${env.IMAGE_TAG}"
+
+                        // config-repo만 바뀐 커밋이면 이후 스테이지 스킵 (무한루프 방지)
+                        def changed = sh(
+                            script: 'git diff --name-only HEAD~1 HEAD || true',
+                            returnStdout: true
+                        ).trim()
+                        echo "Changed files:\n${changed}"
+
+                        def files = changed.split('\n').findAll { it }
+                        env.SKIP_BUILD = (files && files.every { it.startsWith('config-repo/') }).toString()
+
+                        if (env.SKIP_BUILD == 'true') {
+                            echo 'config-repo only change. Skipping build stages.'
+                            currentBuild.result = 'NOT_BUILT'
+                        }
+                    }
+                }
             }
         }
-    }
-}
 
         stage('Build & Push Frontend') {
+            when { expression { env.SKIP_BUILD != 'true' } }
             steps {
                 container('kaniko') {
                     sh """
@@ -48,6 +64,7 @@ stage('Checkout') {
         }
 
         stage('Build & Push Backend') {
+            when { expression { env.SKIP_BUILD != 'true' } }
             steps {
                 container('kaniko') {
                     sh """
@@ -63,6 +80,7 @@ stage('Checkout') {
         }
 
         stage('Update Config Repo') {
+            when { expression { env.SKIP_BUILD != 'true' } }
             steps {
                 container('jnlp') {
                     withCredentials([usernamePassword(
@@ -93,7 +111,7 @@ stage('Checkout') {
     }
 
     post {
-        success { echo "Pipeline succeeded. Tag: ${IMAGE_TAG}" }
+        success { echo "Pipeline succeeded. Tag: ${env.IMAGE_TAG}" }
         failure { echo "Pipeline failed." }
     }
 }
