@@ -1,14 +1,8 @@
+// app-repo/Jenkinsfile
+// 최상단에 agent를 지정하지 않음 -> 각 stage가 자기 agent를 스스로 선택
+// 이렇게 해야 Checkout/Update Config가 Built-In Node에 워크스페이스를 남길 수 있음
 pipeline {
-    agent {
-        kubernetes {
-            label 'kaniko-agent'
-            defaultContainer 'kaniko'
-        }
-    }
-
-    triggers {
-        githubPush()
-    }
+    agent none
 
     environment {
         ECR_REGISTRY = '159607424416.dkr.ecr.ap-northeast-2.amazonaws.com'
@@ -18,100 +12,94 @@ pipeline {
     stages {
 
         stage('Checkout') {
+            // Built-In Node(Jenkins Controller 자체)에서 실행
+            // -> 이 워크스페이스가 다음 빌드 때 SCM 폴링이 참조할 대상이 됨 (사라지지 않음)
+            agent any
             steps {
-                container('jnlp') {
-                    checkout scm
-                    script {
-                        env.IMAGE_TAG = sh(
-                            script: 'git rev-parse --short HEAD',
-                            returnStdout: true
-                        ).trim()
-                        echo "Image Tag: ${env.IMAGE_TAG}"
-
-                        // config-repo만 바뀐 커밋이면 이후 스테이지 스킵 (무한루프 방지)
-                        def changed = sh(
-                            script: 'git diff --name-only HEAD~1 HEAD || true',
-                            returnStdout: true
-                        ).trim()
-                        echo "Changed files:\n${changed}"
-
-                        def files = changed.split('\n').findAll { it }
-                        env.SKIP_BUILD = (files && files.every { it.startsWith('config-repo/') }).toString()
-
-                        if (env.SKIP_BUILD == 'true') {
-                            echo 'config-repo only change. Skipping build stages.'
-                            currentBuild.result = 'NOT_BUILT'
-                        }
-                    }
+                checkout scm
+                script {
+                    // Git Commit Hash를 이미지 태그로 사용 (Immutability, 8-1 이론)
+                    env.IMAGE_TAG = sh(
+                        script: 'git rev-parse --short HEAD',
+                        returnStdout: true
+                    ).trim()
+                    echo "Image Tag: ${env.IMAGE_TAG}"
                 }
             }
         }
 
         stage('Build & Push Frontend') {
-            when { expression { env.SKIP_BUILD != 'true' } }
-            steps {
-                container('kaniko') {
-                    sh """
-                        /kaniko/executor \
-                            --context dir://\$(pwd)/app-repo/frontend \
-                            --dockerfile \$(pwd)/app-repo/frontend/Dockerfile \
-                            --destination ${ECR_REGISTRY}/frontend:${IMAGE_TAG} \
-                            --cache=true \
-                            --cache-repo=${ECR_REGISTRY}/frontend/cache
-                    """
+            // 이 stage만 별도로 kaniko-agent Pod를 새로 띄움
+            // Docker Daemon 없이 이미지를 빌드하는 격리된 환경 (9-1 이론)
+            agent {
+                kubernetes {
+                    label 'kaniko-agent'
+                    defaultContainer 'kaniko'
                 }
+            }
+            steps {
+                sh """
+                    /kaniko/executor \
+                        --context dir://\$(pwd)/app-repo/frontend \
+                        --dockerfile \$(pwd)/app-repo/frontend/Dockerfile \
+                        --destination ${ECR_REGISTRY}/frontend:${IMAGE_TAG} \
+                        --cache=true \
+                        --cache-repo=${ECR_REGISTRY}/frontend/cache
+                """
             }
         }
 
         stage('Build & Push Backend') {
-            when { expression { env.SKIP_BUILD != 'true' } }
-            steps {
-                container('kaniko') {
-                    sh """
-                        /kaniko/executor \
-                            --context dir://\$(pwd)/app-repo/backend \
-                            --dockerfile \$(pwd)/app-repo/backend/Dockerfile \
-                            --destination ${ECR_REGISTRY}/backend:${IMAGE_TAG} \
-                            --cache=true \
-                            --cache-repo=${ECR_REGISTRY}/backend/cache
-                    """
+            agent {
+                kubernetes {
+                    label 'kaniko-agent'
+                    defaultContainer 'kaniko'
                 }
+            }
+            steps {
+                sh """
+                    /kaniko/executor \
+                        --context dir://\$(pwd)/app-repo/backend \
+                        --dockerfile \$(pwd)/app-repo/backend/Dockerfile \
+                        --destination ${ECR_REGISTRY}/backend:${IMAGE_TAG} \
+                        --cache=true \
+                        --cache-repo=${ECR_REGISTRY}/backend/cache
+                """
             }
         }
 
         stage('Update Config Repo') {
-            when { expression { env.SKIP_BUILD != 'true' } }
+            // 다시 Built-In Node로 복귀
+            // Git commit/push는 이미지 빌드가 아니므로 격리(Kaniko)가 필요 없는 작업
+            agent any
             steps {
-                container('jnlp') {
-                    withCredentials([usernamePassword(
-                        credentialsId: 'github-credential',
-                        usernameVariable: 'GIT_USER',
-                        passwordVariable: 'GIT_TOKEN'
-                    )]) {
-                        sh """
-                            git config user.email "ci@jenkins"
-                            git config user.name  "Jenkins CI"
+                withCredentials([usernamePassword(
+                    credentialsId: 'github-credential',
+                    usernameVariable: 'GIT_USER',
+                    passwordVariable: 'GIT_TOKEN'
+                )]) {
+                    sh """
+                        git config user.email "ci@jenkins"
+                        git config user.name  "Jenkins CI"
 
-                            sed -i 's|frontend:.*|frontend:${IMAGE_TAG}|g' \
-                                ${CONFIG_PATH}/frontend-patch.yaml
+                        sed -i 's|frontend:.*|frontend:${IMAGE_TAG}|g' \
+                            ${CONFIG_PATH}/frontend-patch.yaml
 
-                            sed -i 's|backend:.*|backend:${IMAGE_TAG}|g' \
+                        sed -i 's|backend:.*|backend:${IMAGE_TAG}|g' \
+                            ${CONFIG_PATH}/backend-patch.yaml
+
+                        git add ${CONFIG_PATH}/frontend-patch.yaml \
                                 ${CONFIG_PATH}/backend-patch.yaml
-
-                            git add ${CONFIG_PATH}/frontend-patch.yaml \
-                                    ${CONFIG_PATH}/backend-patch.yaml
-                            git commit -m "ci: update image tag to ${IMAGE_TAG}"
-                            git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/sanghyuk-1610/03.Project-1 HEAD:main
-                        """
-                    }
+                        git commit -m "ci: update image tag to ${IMAGE_TAG}"
+                        git push https://\${GIT_USER}:\${GIT_TOKEN}@github.com/sanghyuk-1610/03.Project-1 HEAD:main
+                    """
                 }
             }
         }
-
     }
 
     post {
-        success { echo "Pipeline succeeded. Tag: ${env.IMAGE_TAG}" }
+        success { echo "Pipeline succeeded. Tag: ${IMAGE_TAG}" }
         failure { echo "Pipeline failed." }
     }
 }
