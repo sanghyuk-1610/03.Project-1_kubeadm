@@ -44,6 +44,14 @@ spec:
             # 내부 URL : Backend Pod → Jenkins/ArgoCD Pod (API 호출용)
             - name: JENKINS_URL
               value: "http://jenkins.jenkins.svc.cluster.local:8080"
+            # Jenkins는 Bearer 토큰을 지원하지 않아 Basic(user:token) 인증이 필요함
+            # 키가 없으면 애플리케이션 기본값 admin 사용 (optional: true → Pod 기동 실패 방지)
+            - name: JENKINS_USER
+              valueFrom:
+                secretKeyRef:
+                  name: jenkins-secret
+                  key: user
+                  optional: true
             - name: JENKINS_TOKEN
               valueFrom:
                 secretKeyRef:

@@ -14,6 +14,7 @@ app:
   mode: prod
   jenkins:
     url: ${JENKINS_URL:http://jenkins.jenkins.svc.cluster.local:8080}
+    user: ${JENKINS_USER:admin}
     token: ${JENKINS_TOKEN}
   argocd:
     url: ${ARGOCD_URL:http://argocd-server.argocd.svc.cluster.local}

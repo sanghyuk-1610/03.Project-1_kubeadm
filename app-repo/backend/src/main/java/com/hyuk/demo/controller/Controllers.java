@@ -277,7 +277,11 @@ class PipelineController {
 
     @PostMapping("/jenkins/trigger")
     public ResponseEntity<Map<String, Object>> triggerJenkins() {
-        return ResponseEntity.ok(pipelineService.triggerJenkinsBuild());
+        try {
+            return ResponseEntity.ok(pipelineService.triggerJenkinsBuild());
+        } catch (PipelineException e) {
+            return ResponseEntity.status(502).body(Map.of("error", e.getMessage()));
+        }
     }
 
     @GetMapping("/argocd")
@@ -287,6 +291,10 @@ class PipelineController {
 
     @PostMapping("/argocd/sync")
     public ResponseEntity<Map<String, Object>> triggerArgoCD() {
-        return ResponseEntity.ok(pipelineService.triggerArgoCDSync());
+        try {
+            return ResponseEntity.ok(pipelineService.triggerArgoCDSync());
+        } catch (PipelineException e) {
+            return ResponseEntity.status(502).body(Map.of("error", e.getMessage()));
+        }
     }
 }

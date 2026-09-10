@@ -6,6 +6,7 @@ import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -20,6 +21,9 @@ public class PipelineService {
     @Value("${app.jenkins.url:}")
     private String jenkinsUrl;
 
+    @Value("${app.jenkins.user:admin}")
+    private String jenkinsUser;
+
     @Value("${app.jenkins.token:}")
     private String jenkinsToken;
 
@@ -31,14 +35,42 @@ public class PipelineService {
 
     private final RestTemplate restTemplate = new RestTemplate();
 
+    // Jenkins 인증 헤더
+    // Jenkins는 Bearer 스킴을 인식하지 못함 → API 토큰은 반드시 Basic (user:token)으로 보내야 함.
+    // Bearer로 보내면 익명 요청으로 처리되어 POST 시 "No valid crumb" 403이 발생함.
+    private HttpHeaders jenkinsHeaders() {
+        HttpHeaders headers = new HttpHeaders();
+        String basic = Base64.getEncoder()
+            .encodeToString((jenkinsUser + ":" + jenkinsToken).getBytes(StandardCharsets.UTF_8));
+        headers.set("Authorization", "Basic " + basic);
+        return headers;
+    }
+
+    // CSRF crumb 조회 후 헤더에 주입 (best-effort)
+    // API 토큰 + Basic 인증이면 Jenkins가 crumb을 면제하지만,
+    // 토큰 대신 계정 비밀번호가 들어온 경우를 대비해 crumb도 함께 실어 보냄.
+    private void addCrumb(HttpHeaders headers) {
+        try {
+            String url = jenkinsUrl + "/crumbIssuer/api/json";
+            ResponseEntity<Map> res = restTemplate.exchange(
+                url, HttpMethod.GET, new HttpEntity<>(jenkinsHeaders()), Map.class);
+            Map body = res.getBody();
+            if (body != null && body.get("crumb") != null) {
+                headers.set((String) body.get("crumbRequestField"), (String) body.get("crumb"));
+            }
+        } catch (Exception e) {
+            // CSRF 보호가 꺼져 있으면 404 — 무시하고 진행
+            log.debug("Jenkins crumb 조회 생략: {}", e.getMessage());
+        }
+    }
+
     // Jenkins 마지막 빌드 상태
     public Map<String, Object> getJenkinsBuildStatus() {
         if ("local".equals(appMode)) return mockJenkins();
         try {
             String url = jenkinsUrl + "/job/demo-app/lastBuild/api/json";
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("Authorization", "Bearer " + jenkinsToken);
-            ResponseEntity<Map> res = restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), Map.class);
+            ResponseEntity<Map> res = restTemplate.exchange(
+                url, HttpMethod.GET, new HttpEntity<>(jenkinsHeaders()), Map.class);
             Map body = res.getBody();
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("number", body.get("number"));
@@ -58,13 +90,13 @@ public class PipelineService {
         if ("local".equals(appMode)) return Map.of("message", "[LOCAL] Jenkins 빌드 트리거 Mock");
         try {
             String url = jenkinsUrl + "/job/demo-app/build";
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("Authorization", "Bearer " + jenkinsToken);
+            HttpHeaders headers = jenkinsHeaders();
+            addCrumb(headers);
             restTemplate.exchange(url, HttpMethod.POST, new HttpEntity<>(headers), Void.class);
             return Map.of("message", "Jenkins 빌드 트리거 성공");
         } catch (Exception e) {
             log.error("Jenkins 트리거 실패: {}", e.getMessage());
-            return Map.of("error", e.getMessage());
+            throw new PipelineException("Jenkins 빌드 트리거 실패: " + e.getMessage(), e);
         }
     }
 
@@ -104,10 +136,11 @@ public class PipelineService {
             return Map.of("message", "ArgoCD Sync 트리거 성공");
         } catch (Exception e) {
             log.error("ArgoCD Sync 실패: {}", e.getMessage());
-            return Map.of("error", e.getMessage());
+            throw new PipelineException("ArgoCD Sync 트리거 실패: " + e.getMessage(), e);
         }
     }
 
+    // mock: true — 실제 API 응답이 아니라 Mock 데이터임을 UI에서 구분하기 위한 플래그
     private Map<String, Object> mockJenkins() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("number", 42);
@@ -115,6 +148,7 @@ public class PipelineService {
         m.put("duration", "3m 21s");
         m.put("timestamp", System.currentTimeMillis() - 3600000);
         m.put("url", jenkinsUrl + "/job/demo-app/42/");
+        m.put("mock", true);
         return m;
     }
 
@@ -124,6 +158,7 @@ public class PipelineService {
         m.put("syncStatus", "Synced");
         m.put("healthStatus", "Healthy");
         m.put("revision", "abc1234");
+        m.put("mock", true);
         return m;
     }
 }

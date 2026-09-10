@@ -100,8 +100,12 @@ export default function CiCd() {
     setL(key, true); setR(key, null);
     try {
       const res = await fn();
-      setR(key, { ok: true, msg: res.data?.message });
-    } catch (e) { setR(key, { ok: false, msg: e.message }); }
+      // 백엔드가 200 + {error} 로 내려주는 경우도 실패로 처리
+      if (res.data?.error) setR(key, { ok: false, msg: res.data.error });
+      else setR(key, { ok: true, msg: res.data?.message ?? '요청 완료' });
+    } catch (e) {
+      setR(key, { ok: false, msg: e.response?.data?.error ?? e.message });
+    }
     finally { setL(key, false); refresh(); }
   };
 

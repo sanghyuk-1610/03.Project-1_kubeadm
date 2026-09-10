@@ -15,6 +15,7 @@ app:
   mode: local
   jenkins:
     url: http://localhost:30001
+    user: admin
     token: mock-token
   argocd:
     url: http://localhost:30002
