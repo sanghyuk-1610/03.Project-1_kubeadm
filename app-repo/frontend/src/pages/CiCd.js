@@ -109,6 +109,7 @@ export default function CiCd() {
   };
 
   const buildOk  = jenkins?.result === 'SUCCESS';
+  const building = jenkins?.result === 'RUNNING';
   const syncOk   = argocd?.syncStatus === 'Synced';
   const healthOk = argocd?.healthStatus === 'Healthy';
 
@@ -159,7 +160,7 @@ export default function CiCd() {
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.75rem' }}>
             <div className="card-title" style={{ marginBottom: 0 }}>JENKINS CI<MockBadge data={jenkins} /></div>
-            {jenkins && <span className={`badge ${buildOk ? 'badge-success' : 'badge-danger'}`}>{jenkins.result}</span>}
+            {jenkins && <span className={`badge ${buildOk ? 'badge-success' : building ? 'badge-warning' : 'badge-danger'}`}>{jenkins.result}</span>}
           </div>
 
           {jenkins ? (

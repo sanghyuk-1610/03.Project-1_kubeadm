@@ -81,9 +81,14 @@ public class PipelineService {
                 url, HttpMethod.GET, new HttpEntity<>(jenkinsHeaders()), Map.class);
             Map body = res.getBody();
             Map<String, Object> m = new LinkedHashMap<>();
+            // duration은 Jackson이 int 범위면 Integer로 매핑하므로 (long) 직접 캐스팅 시
+            // ClassCastException이 발생한다. Number로 받아서 longValue()로 변환할 것.
+            Number duration = (Number) body.get("duration");
+            // 빌드 진행 중에는 result가 null, duration이 0으로 내려온다
+            Object result = body.get("result");
             m.put("number", body.get("number"));
-            m.put("result", body.get("result"));
-            m.put("duration", (int)((long)body.get("duration") / 1000) + "s");
+            m.put("result", result != null ? result : "RUNNING");
+            m.put("duration", (duration != null ? duration.longValue() / 1000 : 0) + "s");
             m.put("timestamp", body.get("timestamp"));
             m.put("url", body.get("url"));
             return m;
