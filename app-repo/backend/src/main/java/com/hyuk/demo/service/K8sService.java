@@ -195,7 +195,9 @@ public class K8sService {
         }
     }
 
-    // ───── Mock 데이터 (local 모드) ─────
+    // ───── Mock 데이터 ─────
+    // local 모드 + prod에서 K8s API 호출 실패(RBAC 미설정 등) 시 폴백으로 사용된다.
+    // 모든 항목에 mock=true 를 넣어 UI가 실제 데이터와 구분할 수 있게 한다.
     private List<Map<String, Object>> mockNodes() {
         List<Map<String, Object>> nodes = new ArrayList<>();
         String[] names = {"master-node", "worker-01", "worker-02", "worker-03", "mgmt-node"};
@@ -206,6 +208,7 @@ public class K8sService {
             m.put("role", roles[i]);
             m.put("status", "Ready");
             m.put("kubeletVersion", "v1.30.0");
+            m.put("mock", true);
             nodes.add(m);
         }
         return nodes;
@@ -214,17 +217,19 @@ public class K8sService {
     private List<Map<String, Object>> mockPods() {
         List<Map<String, Object>> pods = new ArrayList<>();
         String[][] data = {
-            {"frontend-7d9f8b-xk2p1", "app", "Running", "10.244.1.10", "worker-01"},
-            {"frontend-7d9f8b-mn4q2", "app", "Running", "10.244.2.11", "worker-02"},
-            {"backend-6c8d9f-ab3r1", "app", "Running", "10.244.2.12", "worker-02"},
-            {"backend-6c8d9f-cd5s2", "app", "Running", "10.244.3.13", "worker-03"},
-            {"mysql-0",              "app", "Running", "10.244.1.14", "worker-01"},
-            {"redis-0",              "app", "Running", "10.244.3.15", "worker-03"},
+            // Pod IP는 Calico 대역(kubeadm --pod-network-cidr=192.168.0.0/16) 기준
+            {"frontend-7d9f8b-xk2p1", "app", "Running", "192.168.135.10", "worker-01"},
+            {"frontend-7d9f8b-mn4q2", "app", "Running", "192.168.21.11", "worker-02"},
+            {"backend-6c8d9f-ab3r1", "app", "Running", "192.168.21.12", "worker-02"},
+            {"backend-6c8d9f-cd5s2", "app", "Running", "192.168.194.13", "worker-03"},
+            {"mysql-0",              "app", "Running", "192.168.135.14", "worker-01"},
+            {"redis-0",              "app", "Running", "192.168.194.15", "worker-03"},
         };
         for (String[] d : data) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("name", d[0]); m.put("namespace", d[1]);
             m.put("status", d[2]); m.put("podIP", d[3]); m.put("nodeName", d[4]);
+            m.put("mock", true);
             pods.add(m);
         }
         return pods;
@@ -239,6 +244,7 @@ public class K8sService {
         m.put("desiredReplicas", 2);
         m.put("currentCpuPercent", 23);
         m.put("targetCpuPercent", 60);
+        m.put("mock", true);
         return m;
     }
 
@@ -259,6 +265,7 @@ public class K8sService {
             m.put("ready", replicas);
             m.put("available", replicas);
             m.put("rollingUpdate", false);
+            m.put("mock", true);
             list.add(m);
         }
         return list;
@@ -283,6 +290,7 @@ public class K8sService {
             m.put("message", d[3]);
             m.put("timestamp", now);
             m.put("count", 1);
+            m.put("mock", true);
             list.add(m);
         }
         return list;
@@ -304,6 +312,7 @@ public class K8sService {
             m.put("podName", d[0]);
             m.put("cpuMilli", Integer.parseInt(d[1]) + rand.nextInt(10));
             m.put("memoryMi", Integer.parseInt(d[2]) + rand.nextInt(20));
+            m.put("mock", true);
             list.add(m);
         }
         return list;

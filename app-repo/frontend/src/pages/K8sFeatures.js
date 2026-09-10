@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import MockBadge from '../components/MockBadge';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
          ReferenceLine, ResponsiveContainer } from 'recharts';
 import { getHpa, getPods, getNodes, startLoad, stopLoad, getLoadStatus,
@@ -222,7 +223,7 @@ export default function K8sFeatures() {
 
       {/* HPA */}
       <div className="card" style={{ marginBottom: '1rem' }}>
-        <div className="card-title">HPA — Horizontal Pod Autoscaler</div>
+        <div className="card-title">HPA — Horizontal Pod Autoscaler<MockBadge data={hpa} /></div>
         <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '.4rem' }}>
             <CpuGauge percent={cpu} target={hpa?.targetCpuPercent || 60} />
@@ -287,7 +288,7 @@ export default function K8sFeatures() {
 
       {/* 배포 버전 / Rolling Update */}
       <div className="card" style={{ marginBottom: '1rem' }}>
-        <div className="card-title">DEPLOYMENT VERSION — Rolling Update 상태</div>
+        <div className="card-title">DEPLOYMENT VERSION — Rolling Update 상태<MockBadge data={deployments} /></div>
         <div style={{ fontFamily: 'var(--mono)', fontSize: '.65rem', color: 'var(--text2)', marginBottom: '.75rem', lineHeight: 1.7 }}>
           현재 배포된 이미지 태그(Git SHA)와 Rolling Update 진행 상태입니다. Jenkins 빌드 후 ArgoCD Sync 시 태그가 변경됩니다.
         </div>
@@ -351,7 +352,7 @@ export default function K8sFeatures() {
 
       {/* Self Healing */}
       <div className="card" style={{ marginBottom: '1rem' }}>
-        <div className="card-title">SELF-HEALING — Pod 강제 삭제</div>
+        <div className="card-title">SELF-HEALING — Pod 강제 삭제<MockBadge data={pods} /></div>
         <div style={{ fontFamily: 'var(--mono)', fontSize: '.7rem', color: 'var(--text2)', marginBottom: '.85rem', lineHeight: 1.7 }}>
           Pod를 삭제하면 ReplicaSet이 즉시 새 Pod를 생성합니다. 약 5~10초 후 새로운 Pod 이름이 나타납니다.
         </div>
@@ -368,7 +369,7 @@ export default function K8sFeatures() {
 
       {/* Pod 리소스 사용량 (metrics-server) */}
       <div className="card" style={{ marginBottom: '1rem' }}>
-        <div className="card-title">POD RESOURCE USAGE — metrics-server</div>
+        <div className="card-title">POD RESOURCE USAGE — metrics-server<MockBadge data={metrics} /></div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '.65rem' }}>
           {metrics.map(m => (
             <div key={m.podName} style={{ background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '9px', padding: '.7rem', display: 'flex', flexDirection: 'column', gap: '.4rem' }}>
@@ -385,7 +386,7 @@ export default function K8sFeatures() {
 
       {/* K8s Events */}
       <div className="card" style={{ marginBottom: '1rem' }}>
-        <div className="card-title">K8S EVENTS — app namespace</div>
+        <div className="card-title">K8S EVENTS — app namespace<MockBadge data={events} /></div>
         <div style={{ fontFamily: 'var(--mono)', fontSize: '.65rem', color: 'var(--text2)', marginBottom: '.6rem', lineHeight: 1.7 }}>
           Probe 실패·Pod 삭제 테스트 후 여기서 K8s가 수행한 동작(Killing → Scheduled → Started)을 확인하세요.
         </div>
@@ -413,7 +414,7 @@ export default function K8sFeatures() {
 
       {/* Node Status */}
       <div className="card">
-        <div className="card-title">NODE STATUS</div>
+        <div className="card-title">NODE STATUS<MockBadge data={nodes} /></div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '.65rem' }}>
           {nodes.map(node => {
             const ready = node.status === 'Ready';

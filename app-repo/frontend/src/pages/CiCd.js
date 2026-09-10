@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getJenkinsStatus, triggerJenkins, getArgoCDStatus, triggerArgoCD, getDeployments } from '../api';
+import MockBadge from '../components/MockBadge';
 
 /* ── Pipeline Steps Config ───────────────────────────────── */
 const PIPELINE = [
@@ -68,11 +69,9 @@ function Connector({ filled }) {
 /* ── Jenkins Stages ─────────────────────────────────────── */
 const JENKINS_STAGES = [
   { name: 'Checkout', icon: '📥' },
-  { name: 'Build', icon: '🔨' },
-  { name: 'Test', icon: '🧪' },
-  { name: 'Docker Build', icon: '🐳' },
-  { name: 'ECR Push', icon: '📤' },
-  { name: 'Config Update', icon: '📄' },
+  { name: 'Build & Push Frontend', icon: '🏗' },
+  { name: 'Build & Push Backend', icon: '🏗' },
+  { name: 'Update Config Repo', icon: '📄' },
 ];
 
 /* ── Main ───────────────────────────────────────────────── */
@@ -159,7 +158,7 @@ export default function CiCd() {
         {/* Jenkins */}
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.75rem' }}>
-            <div className="card-title" style={{ marginBottom: 0 }}>JENKINS CI</div>
+            <div className="card-title" style={{ marginBottom: 0 }}>JENKINS CI<MockBadge data={jenkins} /></div>
             {jenkins && <span className={`badge ${buildOk ? 'badge-success' : 'badge-danger'}`}>{jenkins.result}</span>}
           </div>
 
@@ -209,7 +208,7 @@ export default function CiCd() {
         {/* ArgoCD */}
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.75rem' }}>
-            <div className="card-title" style={{ marginBottom: 0 }}>ARGOCD CD</div>
+            <div className="card-title" style={{ marginBottom: 0 }}>ARGOCD CD<MockBadge data={argocd} /></div>
             {argocd && (
               <div style={{ display: 'flex', gap: '.4rem' }}>
                 <span className={`badge ${syncOk ? 'badge-success' : 'badge-warning'}`}>{argocd.syncStatus}</span>
@@ -264,7 +263,7 @@ export default function CiCd() {
 
       {/* 배포 버전 비교 (Git SHA) */}
       <div className="card" style={{ marginTop: '1rem' }}>
-        <div className="card-title">DEPLOYED VERSION — Git SHA 비교</div>
+        <div className="card-title">DEPLOYED VERSION — Git SHA 비교<MockBadge data={deployments} /></div>
         <div style={{ fontFamily: 'var(--mono)', fontSize: '.65rem', color: 'var(--text2)', marginBottom: '.75rem', lineHeight: 1.7 }}>
           클러스터에 실제 배포된 이미지 태그와 ArgoCD가 추적 중인 Git Revision을 비교합니다. 일치하면 GitOps 상태가 최신입니다.
         </div>

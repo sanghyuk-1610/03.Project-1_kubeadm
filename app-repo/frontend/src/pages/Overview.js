@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getVisitors, getOrders, getHpa, getPods, getLoadStatus,
          getProbeStatus, getJenkinsStatus, getArgoCDStatus } from '../api';
+import MockBadge from '../components/MockBadge';
 
 function MetricCard({ label, value, sub, icon, delay = 0, onClick }) {
   return (
@@ -103,7 +104,7 @@ export default function Overview() {
         </div>
 
         <div className="card">
-          <div className="card-title">CI/CD STATUS</div>
+          <div className="card-title">CI/CD STATUS<MockBadge data={jenkins} /><MockBadge data={argocd} /></div>
 
           {/* Jenkins */}
           <div style={{ marginBottom: '1rem' }}>
@@ -175,7 +176,7 @@ export default function Overview() {
       <div className="grid-2">
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <div className="card-title" style={{ marginBottom: 0 }}>POD STATUS (app namespace)</div>
+            <div className="card-title" style={{ marginBottom: 0 }}>POD STATUS (app namespace)<MockBadge data={pods} /></div>
             <button className="btn btn-ghost" style={{ padding: '.2rem .55rem', fontSize: '.65rem' }} onClick={() => navigate('/app/k8s')}>상세 →</button>
           </div>
           {pods.length === 0
