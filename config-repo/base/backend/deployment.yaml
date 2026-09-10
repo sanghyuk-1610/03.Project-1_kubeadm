@@ -57,6 +57,8 @@ spec:
                 secretKeyRef:
                   name: jenkins-secret
                   key: token
+            - name: JENKINS_JOB
+              value: "demo-app"
             - name: ARGOCD_URL
               value: "http://argocd-server.argocd.svc.cluster.local"
             - name: ARGOCD_TOKEN
@@ -64,6 +66,9 @@ spec:
                 secretKeyRef:
                   name: argocd-secret
                   key: token
+            # config-repo/argocd/application.yaml 의 metadata.name 과 일치해야 함
+            - name: ARGOCD_APP
+              value: "project1-prod-app"
             # 외부 URL : 브라우저에서 사용자가 클릭하는 링크용
             - name: JENKINS_EXTERNAL_URL
               value: "https://jenkins.hyuk-1610.com"

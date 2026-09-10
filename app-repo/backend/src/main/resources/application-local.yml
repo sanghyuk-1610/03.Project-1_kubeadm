@@ -17,6 +17,8 @@ app:
     url: http://localhost:30001
     user: admin
     token: mock-token
+    job: demo-app
   argocd:
     url: http://localhost:30002
     token: mock-token
+    app: project1-prod-app

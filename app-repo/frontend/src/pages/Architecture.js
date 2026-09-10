@@ -557,12 +557,10 @@ function CiCdContent({ selected, onSelect }) {
   const sky='#0369a1', am='#b45309', bl='#1d4ed8', pu='#6d28d9', gr='#15803d';
 
   const STAGES = [
-    { icon:'📥', name:'Checkout', desc:'git clone App Repo' },
-    { icon:'🔨', name:'Build', desc:'mvn clean package' },
-    { icon:'🧪', name:'Test', desc:'mvn test (JUnit)' },
-    { icon:'🐳', name:'Docker Build', desc:'multi-stage Dockerfile' },
-    { icon:'📤', name:'ECR Push', desc:'tag: {GIT_SHA} + latest' },
-    { icon:'📄', name:'Config Update', desc:'kustomize edit + git push' },
+    { icon:'📥', name:'Checkout', desc:'checkout scm · IMAGE_TAG = git rev-parse --short HEAD' },
+    { icon:'🏗', name:'Build & Push Frontend', desc:'Kaniko → ECR frontend:{GIT_SHA}' },
+    { icon:'🏗', name:'Build & Push Backend', desc:'Kaniko → ECR backend:{GIT_SHA}' },
+    { icon:'📄', name:'Update Config Repo', desc:'patch yaml 태그 치환 → git commit & push' },
   ];
 
   return (
@@ -578,8 +576,8 @@ function CiCdContent({ selected, onSelect }) {
       <div style={{ display:'flex', justifyContent:'center' }}><VArrow num={2} /></div>
 
       {/* Jenkins CI */}
-      <Sect title="Jenkins CI" subtitle="EC2 t3.medium · 10.0.1.20 · jenkins.hyuk-1610.com" icon="⚙" headerColor={am} contentBg='#fffbeb' borderColor={am}>
-        <HNode id="jenkins" icon="⚙" label="Jenkins CI" sub="GitHub Webhook 트리거 · Jenkinsfile 파이프라인 실행 · IAM Role로 ECR 인증" selected={selected} onSelect={onSelect} iconBg="#fed7aa" accentColor={am} />
+      <Sect title="Jenkins CI" subtitle="Kubernetes Pod · jenkins namespace · mgmt-node(t3.large) · jenkins.hyuk-1610.com" icon="⚙" headerColor={am} contentBg='#fffbeb' borderColor={am}>
+        <HNode id="jenkins" icon="⚙" label="Jenkins CI" sub="GitHub Webhook 트리거 · Jenkinsfile 파이프라인 실행 · Kaniko Agent Pod 동적 생성 · IAM Role로 ECR 인증" selected={selected} onSelect={onSelect} iconBg="#fed7aa" accentColor={am} />
         <div style={{ marginTop:'0.75rem', display:'flex', flexWrap:'wrap', gap:'0.35rem' }}>
           {STAGES.map((s, i) => (
             <div key={s.name} style={{ display:'flex', alignItems:'center', gap:'6px', background:'#fff', border:'1.5px solid #fcd34d', borderRadius:'7px', padding:'8px 11px', flex:1, minWidth:'110px' }}>
@@ -596,13 +594,13 @@ function CiCdContent({ selected, onSelect }) {
 
       {/* ECR */}
       <Sect title="Container Registry" subtitle="Amazon ECR · ap-northeast-2 · Private" icon="🐳" headerColor={bl} contentBg='#eff6ff' borderColor={bl}>
-        <HNode id="ecr" icon="🐳" label="Amazon ECR" sub="{ACCOUNT}.dkr.ecr.ap-northeast-2.amazonaws.com · repos: frontend, backend · tag: {GIT_SHA} + latest" selected={selected} onSelect={onSelect} iconBg="#dbeafe" accentColor={bl} />
+        <HNode id="ecr" icon="🐳" label="Amazon ECR" sub="{ACCOUNT}.dkr.ecr.ap-northeast-2.amazonaws.com · repos: frontend, backend · tag: {GIT_SHA} (Immutable)" selected={selected} onSelect={onSelect} iconBg="#dbeafe" accentColor={bl} />
       </Sect>
       <div style={{ display:'flex', justifyContent:'center' }}><VArrow num={4} /></div>
 
       {/* Config Repo */}
       <Sect title="Config Management" subtitle="GitHub Config Repo · Kustomize overlays/prod" icon="📄" headerColor={pu} contentBg='#f5f3ff' borderColor={pu}>
-        <HNode id="configrepo" icon="📄" label="Config Repository" sub="kustomize edit set image {GIT_SHA} → git commit → git push · kustomization.yaml 버전 관리" selected={selected} onSelect={onSelect} iconBg="#ede9fe" accentColor={pu} />
+        <HNode id="configrepo" icon="📄" label="Config Repository" sub="frontend-patch.yaml · backend-patch.yaml 이미지 태그 → {GIT_SHA} 치환 → git commit & push" selected={selected} onSelect={onSelect} iconBg="#ede9fe" accentColor={pu} />
       </Sect>
       <div style={{ display:'flex', justifyContent:'center' }}><VArrow num={5} /></div>
 

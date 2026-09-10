@@ -27,11 +27,19 @@ public class PipelineService {
     @Value("${app.jenkins.token:}")
     private String jenkinsToken;
 
+    // Jenkins Job 이름 — 실제 Job 명이 바뀌면 환경변수로 교체 (재빌드 불필요)
+    @Value("${app.jenkins.job:demo-app}")
+    private String jenkinsJob;
+
     @Value("${app.argocd.url:}")
     private String argocdUrl;
 
     @Value("${app.argocd.token:}")
     private String argocdToken;
+
+    // ArgoCD Application 이름 — config-repo/argocd/application.yaml 의 metadata.name
+    @Value("${app.argocd.app:project1-prod-app}")
+    private String argocdApp;
 
     private final RestTemplate restTemplate = new RestTemplate();
 
@@ -68,7 +76,7 @@ public class PipelineService {
     public Map<String, Object> getJenkinsBuildStatus() {
         if ("local".equals(appMode)) return mockJenkins();
         try {
-            String url = jenkinsUrl + "/job/demo-app/lastBuild/api/json";
+            String url = jenkinsUrl + "/job/" + jenkinsJob + "/lastBuild/api/json";
             ResponseEntity<Map> res = restTemplate.exchange(
                 url, HttpMethod.GET, new HttpEntity<>(jenkinsHeaders()), Map.class);
             Map body = res.getBody();
@@ -89,7 +97,7 @@ public class PipelineService {
     public Map<String, Object> triggerJenkinsBuild() {
         if ("local".equals(appMode)) return Map.of("message", "[LOCAL] Jenkins 빌드 트리거 Mock");
         try {
-            String url = jenkinsUrl + "/job/demo-app/build";
+            String url = jenkinsUrl + "/job/" + jenkinsJob + "/build";
             HttpHeaders headers = jenkinsHeaders();
             addCrumb(headers);
             restTemplate.exchange(url, HttpMethod.POST, new HttpEntity<>(headers), Void.class);
@@ -104,7 +112,7 @@ public class PipelineService {
     public Map<String, Object> getArgoCDStatus() {
         if ("local".equals(appMode)) return mockArgoCD();
         try {
-            String url = argocdUrl + "/api/v1/applications/demo-app";
+            String url = argocdUrl + "/api/v1/applications/" + argocdApp;
             HttpHeaders headers = new HttpHeaders();
             headers.set("Authorization", "Bearer " + argocdToken);
             ResponseEntity<Map> res = restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), Map.class);
@@ -113,7 +121,7 @@ public class PipelineService {
             Map sync = (Map) status.get("sync");
             Map health = (Map) status.get("health");
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("name", body.get("metadata") != null ? ((Map)body.get("metadata")).get("name") : "demo-app");
+            m.put("name", body.get("metadata") != null ? ((Map)body.get("metadata")).get("name") : argocdApp);
             m.put("syncStatus", sync.get("status"));
             m.put("healthStatus", health.get("status"));
             m.put("revision", ((Map)sync.get("comparedTo")).get("source") != null
@@ -129,7 +137,7 @@ public class PipelineService {
     public Map<String, Object> triggerArgoCDSync() {
         if ("local".equals(appMode)) return Map.of("message", "[LOCAL] ArgoCD Sync 트리거 Mock");
         try {
-            String url = argocdUrl + "/api/v1/applications/demo-app/sync";
+            String url = argocdUrl + "/api/v1/applications/" + argocdApp + "/sync";
             HttpHeaders headers = new HttpHeaders();
             headers.set("Authorization", "Bearer " + argocdToken);
             restTemplate.exchange(url, HttpMethod.POST, new HttpEntity<>(Map.of(), headers), Map.class);
@@ -147,14 +155,14 @@ public class PipelineService {
         m.put("result", "SUCCESS");
         m.put("duration", "3m 21s");
         m.put("timestamp", System.currentTimeMillis() - 3600000);
-        m.put("url", jenkinsUrl + "/job/demo-app/42/");
+        m.put("url", jenkinsUrl + "/job/" + jenkinsJob + "/42/");
         m.put("mock", true);
         return m;
     }
 
     private Map<String, Object> mockArgoCD() {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("name", "demo-app");
+        m.put("name", argocdApp);
         m.put("syncStatus", "Synced");
         m.put("healthStatus", "Healthy");
         m.put("revision", "abc1234");

@@ -4,9 +4,9 @@ import { getJenkinsStatus, triggerJenkins, getArgoCDStatus, triggerArgoCD, getDe
 /* ── Pipeline Steps Config ───────────────────────────────── */
 const PIPELINE = [
   { id: 'git',     label: 'Git Push',      icon: '🐙', desc: 'Code → GitHub' },
-  { id: 'jenkins', label: 'Jenkins CI',    icon: '⚙',  desc: 'Build + Test' },
+  { id: 'jenkins', label: 'Jenkins CI',    icon: '⚙',  desc: 'Kaniko Build' },
   { id: 'ecr',     label: 'ECR Push',      icon: '🐳', desc: 'image:{SHA}' },
-  { id: 'config',  label: 'Config Repo',   icon: '📄', desc: 'kustomize update' },
+  { id: 'config',  label: 'Config Repo',   icon: '📄', desc: 'image tag update' },
   { id: 'argocd',  label: 'ArgoCD Sync',   icon: '⟳',  desc: 'GitOps Deploy' },
   { id: 'k8s',     label: 'K8s Deploy',    icon: '☸',  desc: 'Rolling Update' },
 ];
@@ -309,17 +309,20 @@ export default function CiCd() {
             <div style={{ fontSize: '.68rem', fontWeight: 700, color: 'var(--text2)', marginBottom: '.5rem', letterSpacing: '.06em' }}>JENKINS (Jenkinsfile)</div>
             <div style={{ background: '#1e293b', border: '1px solid #334155', borderRadius: '8px', padding: '.85rem', fontFamily: 'var(--mono)', fontSize: '.65rem', color: '#e2e8f0', lineHeight: 1.8 }}>
               <div><span style={{ color: '#93c5fd' }}>stage</span>(<span style={{ color: '#a5f3fc' }}>'Checkout'</span>) {'{'}</div>
-              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>git checkout App Repo</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>checkout scm</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>IMAGE_TAG = git rev-parse --short HEAD</div>
               <div>{'}'}</div>
-              <div><span style={{ color: '#93c5fd' }}>stage</span>(<span style={{ color: '#a5f3fc' }}>'Build'</span>) {'{'}</div>
-              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>mvn clean package</div>
+              <div><span style={{ color: '#93c5fd' }}>stage</span>(<span style={{ color: '#a5f3fc' }}>'Build &amp; Push Frontend'</span>) {'{'}</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>agent: kaniko-agent Pod</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>/kaniko/executor → frontend:{'{'}GIT_SHA{'}'}</div>
               <div>{'}'}</div>
-              <div><span style={{ color: '#93c5fd' }}>stage</span>(<span style={{ color: '#a5f3fc' }}>'ECR Push'</span>) {'{'}</div>
-              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>docker push ecr/{'{'}GIT_SHA{'}'}</div>
+              <div><span style={{ color: '#93c5fd' }}>stage</span>(<span style={{ color: '#a5f3fc' }}>'Build &amp; Push Backend'</span>) {'{'}</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>agent: kaniko-agent Pod</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>/kaniko/executor → backend:{'{'}GIT_SHA{'}'}</div>
               <div>{'}'}</div>
-              <div><span style={{ color: '#93c5fd' }}>stage</span>(<span style={{ color: '#a5f3fc' }}>'Config Update'</span>) {'{'}</div>
-              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>kustomize edit set image</div>
-              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>git push Config Repo</div>
+              <div><span style={{ color: '#93c5fd' }}>stage</span>(<span style={{ color: '#a5f3fc' }}>'Update Config Repo'</span>) {'{'}</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>sed -i 's|backend:.*|backend:{'{'}TAG{'}'}|'</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>git commit &amp;&amp; git push</div>
               <div>{'}'}</div>
             </div>
           </div>
@@ -327,9 +330,9 @@ export default function CiCd() {
             <div style={{ fontSize: '.68rem', fontWeight: 700, color: 'var(--text2)', marginBottom: '.5rem', letterSpacing: '.06em' }}>ARGOCD APPLICATION</div>
             <div style={{ background: '#1e293b', border: '1px solid #334155', borderRadius: '8px', padding: '.85rem', fontFamily: 'var(--mono)', fontSize: '.65rem', color: '#e2e8f0', lineHeight: 1.8 }}>
               <div><span style={{ color: '#86efac' }}>source</span>:</div>
-              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>repoURL: github.com/config-repo</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>repoURL: github.com/sanghyuk-1610/03.Project-1</div>
               <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>targetRevision: main</div>
-              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>path: overlays/prod</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>path: config-repo/overlays/prod</div>
               <div><span style={{ color: '#86efac' }}>syncPolicy</span>:</div>
               <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>automated:</div>
               <div style={{ paddingLeft: '2rem', color: '#94a3b8' }}>prune: true</div>
