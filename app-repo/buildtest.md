@@ -1,3 +1,1 @@
-260910_buildtest 1차
-260910_buildtest 2차
-260910_buildtest 3차
+260911_buildtest
