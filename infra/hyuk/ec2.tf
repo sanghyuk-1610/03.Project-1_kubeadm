@@ -51,7 +51,7 @@ module "mgmt_ec2" {
   source        = "../modules/ec2"
   instance_name = "mgmt-node"
   ami_id        = data.aws_ami.ubuntu.id
-  instance_type = "t3.large"
+  instance_type = "t3.xlarge"
   subnet_id     = module.main_vpc.private_subnet_ids[0]
   key_name      = var.key_name
 
