@@ -22,6 +22,11 @@ management:
   metrics:
     tags:
       application: backend # Prometheus 메트릭에 application=backend 라벨 부착 (다중 서비스 구분용)
+    distribution:
+      # http.server.requests 메트릭에 대해 histogram(버킷 분포) 활성화
+      # 기본값은 false라서 summary(count/sum/max)만 나오고 histogram_quantile()을 못 씀
+      percentiles-histogram:
+        http.server.requests: true
 
 app:
   mode: prod
