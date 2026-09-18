@@ -1,2 +1,1 @@
-260917_buildtest 1차
-260917_buildtest_2차
+260918_buildtest 1차
