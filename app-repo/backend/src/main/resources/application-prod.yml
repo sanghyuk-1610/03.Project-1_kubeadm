@@ -10,6 +10,19 @@ spring:
       host: ${REDIS_HOST:redis-0.redis-headless.app.svc.cluster.local}
       port: 6379
 
+# Actuator + Prometheus (Observability)
+management:
+  endpoints:
+    web:
+      exposure:
+        include: prometheus,health # 필요한 엔드포인트만 명시적으로 노출 (최소 권한 원칙과 동일 맥락)
+  endpoint:
+    health:
+      show-details: never # 상세 헬스 정보(DB 연결 문자열 등) 외부 노출 방지
+  metrics:
+    tags:
+      application: backend # Prometheus 메트릭에 application=backend 라벨 부착 (다중 서비스 구분용)
+
 app:
   mode: prod
   jenkins:
