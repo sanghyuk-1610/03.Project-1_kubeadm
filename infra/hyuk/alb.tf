@@ -43,19 +43,25 @@ module "worker_alb" {
       protocol          = "HTTP"
       health_check_path = "/"
     }
+    grafana_tg = {
+      name              = "grafana-tg"
+      port              = var.grafana_port
+      protocol          = "HTTP"
+      health_check_path = "/api/health"
+    }
   }
 
   #listener rule 생성
   rules = {
     web_rule = {
-      priority         = 40
+      priority         = 60
       target_group_key = "web_tg"
       path_pattern = [
         "/*"
       ]
     }
     api_rule = {
-      priority         = 30
+      priority         = 50
       target_group_key = "api_tg"
       path_pattern = [
         "/api/*"
@@ -72,6 +78,11 @@ module "worker_alb" {
       priority         = 20
       target_group_key = "argocd_tg"
       host_header      = ["argocd.hyuk-1610.com"]
+    }
+    grafana_rule = {
+      priority         = 30
+      target_group_key = "grafana_tg"
+      host_header      = ["grafana.hyuk-1610.com"]
     }
   }
 }
@@ -105,6 +116,12 @@ resource "aws_lb_target_group_attachment" "argocd_attach" {
   target_group_arn = module.worker_alb.target_group_arns["argocd_tg"]
   target_id        = values(module.mgmt_ec2.instance_ids_map)[0]
   port             = var.argocd_port
+}
+
+resource "aws_lb_target_group_attachment" "grafana_attach" {
+  target_group_arn = module.worker_alb.target_group_arns["grafana_tg"]
+  target_id        = values(module.mgmt_ec2.instance_ids_map)[0]
+  port             = var.grafana_port
 }
 
 

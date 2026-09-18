@@ -343,6 +343,7 @@ resource "aws_security_group_rule" "mgmt_from_alb_sg" {
   for_each = {
     jenkins = 30001
     argocd  = 30002
+    grafana = 30300
   }
 
   type                     = "ingress"
