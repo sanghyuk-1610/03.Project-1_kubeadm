@@ -92,7 +92,7 @@ module "worker_alb" {
       host_header      = ["grafana.hyuk-1610.com"]
     }
 
-    grafana_rule = {
+    kibana_rule = {
       priority         = 40
       target_group_key = "kibana_tg"
       host_header      = ["kibana.hyuk-1610.com"]
