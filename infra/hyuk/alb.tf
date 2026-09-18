@@ -86,6 +86,7 @@ module "worker_alb" {
       target_group_key = "argocd_tg"
       host_header      = ["argocd.hyuk-1610.com"]
     }
+
     grafana_rule = {
       priority         = 30
       target_group_key = "grafana_tg"
