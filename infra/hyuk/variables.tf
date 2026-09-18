@@ -65,3 +65,8 @@ variable "grafana_port" {
   description = "argocd port"
   default     = 30300
 }
+
+variable "kibana_port" {
+  description = "argocd port"
+  default     = 30561
+}

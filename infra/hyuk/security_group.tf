@@ -344,6 +344,7 @@ resource "aws_security_group_rule" "mgmt_from_alb_sg" {
     jenkins = 30001
     argocd  = 30002
     grafana = 30300
+    kibana  = 30561
   }
 
   type                     = "ingress"

@@ -49,6 +49,13 @@ module "worker_alb" {
       protocol          = "HTTP"
       health_check_path = "/api/health"
     }
+
+    kibana_tg = {
+      name              = "kibana-tg"
+      port              = var.kibana_port
+      protocol          = "HTTP"
+      health_check_path = "/api/status"
+    }
   }
 
   #listener rule 생성
@@ -83,6 +90,12 @@ module "worker_alb" {
       priority         = 30
       target_group_key = "grafana_tg"
       host_header      = ["grafana.hyuk-1610.com"]
+    }
+
+    grafana_rule = {
+      priority         = 40
+      target_group_key = "kibana_tg"
+      host_header      = ["kibana.hyuk-1610.com"]
     }
   }
 }
@@ -123,6 +136,13 @@ resource "aws_lb_target_group_attachment" "grafana_attach" {
   target_id        = values(module.mgmt_ec2.instance_ids_map)[0]
   port             = var.grafana_port
 }
+
+resource "aws_lb_target_group_attachment" "kibana_attach" {
+  target_group_arn = module.worker_alb.target_group_arns["kibana_tg"]
+  target_id        = values(module.mgmt_ec2.instance_ids_map)[0]
+  port             = var.kibana_port
+}
+
 
 
 
