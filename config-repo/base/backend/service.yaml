@@ -3,6 +3,9 @@ kind: Service
 metadata:
   name: backend
   namespace: app
+  labels:
+    app: backend
+    release: backend-monitor
 spec:
   # NodePort : ALB TG-API(30081) → Worker Node:30081 → Pod:8080
   type: NodePort
@@ -13,3 +16,4 @@ spec:
       port: 8080
       targetPort: 8080
       nodePort: 30081
+      name: http-metrics
