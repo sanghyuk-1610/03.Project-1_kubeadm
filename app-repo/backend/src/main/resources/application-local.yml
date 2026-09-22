@@ -9,6 +9,7 @@ spring:
     redis:
       host: redis
       port: 6379
+      password: demo1234
 
 # K8s API Mock 모드 (로컬에서는 실제 K8s 없음)
 app:

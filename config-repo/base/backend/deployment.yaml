@@ -55,6 +55,12 @@ spec:
             # Redis StatefulSet Headless Service DNS
             - name: REDIS_HOST
               value: "redis-0.redis-headless.app.svc.cluster.local"
+            # Redis는 --requirepass 로 기동되므로 비밀번호 주입 필수
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-secret
+                  key: password
             # Jenkins / ArgoCD API 연동 (CI/CD 페이지용)
             # 내부 URL : Backend Pod → Jenkins/ArgoCD Pod (API 호출용)
             - name: JENKINS_URL
