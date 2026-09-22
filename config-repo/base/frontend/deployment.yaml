@@ -16,6 +16,23 @@ spec:
       containers:
         - name: frontend
           image: 159607424416.dkr.ecr.ap-northeast-2.amazonaws.com/frontend:latest
+          # [신규 추가] Container Level Security Context
+          # runAsUser/runAsGroup: nginx:alpine 이미지 내 nginx 시스템 유저(101) 로 강제
+          # runAsNonRoot: 실행 UID가 0이면 배포 차단
+          # allowPrivilegeEscalation: 권한 상승 차단
+          # readOnlyRootFilesystem: 컨테이너 root(/) 잠금 -> /var/cache/nginx(캐시), /run(pid 파일)은 emptyDir로 별도 마운트
+          # capabilities: 전부 drop 후, 80번 포트(well-known port) 바인딩에 필요한 NET_BIND_SERVICE만 재추가 (root 없이도 80번 포트 바인딩 허용)
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_BIND_SERVICE
           ports:
             - containerPort: 80
           resources:
@@ -38,6 +55,12 @@ spec:
               path: /healthz
               port: 80
             periodSeconds: 5
+      # [Security Context] readOnlyRootFilesystem 대응 emptyDir 볼륨
+      volumes:
+        - name: nginx-cache
+          emptyDir: {}
+        - name: nginx-run
+          emptyDir: {}
       # AZ별 균등 분산 (Phase 4에서 학습한 Topology Spread)
       # maxSkew:1 → AZ간 Pod 수 차이 최대 1개 허용
       topologySpreadConstraints:

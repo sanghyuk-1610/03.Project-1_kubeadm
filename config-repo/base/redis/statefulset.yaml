@@ -30,9 +30,28 @@ spec:
       labels:
         app: redis
     spec:
+      # Pod Level Security Context
+      # fsGroup: /data(PVC) 볼륨의 그룹 소유권을 999로 맞춰서 non-root(999) 프로세스가 쓰기 가능하게 함
+      # runAsNonRoot: 최종 실행 UID가 root(0)이면 kubelet이 아예 배포를 막는 안전장치(이중 검증)
+      securityContext:
+        fsGroup: 999
+        runAsNonRoot: true
       containers:
         - name: redis
           image: redis:7
+          # Container Level Security Context
+          # runAsUser/runAsGroup: 공식 redis:7 이미지 기본 유저(999, "redis")로 강제 실행
+          # allowPrivilegeEscalation: setuid 바이너리를 통한 권한 상승 차단
+          # readOnlyRootFilesystem: 컨테이너 root 파일시스템(/)을 읽기 전용으로 잠금 (/data는 별도 볼륨이라 영향 없음)
+          # capabilities.drop: redis-server는 필요한 Linux Capability가 없으므로 전부 제거(Allow-list 원칙)
+          securityContext:
+            runAsUser: 999
+            runAsGroup: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 6379
               name: redis

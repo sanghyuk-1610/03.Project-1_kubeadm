@@ -33,9 +33,30 @@ spec:
         app: mysql
         role: db
     spec:
+      # Pod Level Security Context
+      # fsGroup: mysql-data(PVC) 볼륨 그룹 소유권을 999로 맞춰서,
+      # root로 초기화되지 않는 non-root(999) mysqld가 /var/lib/mysql에 그룹 권한(g+rwX)으로 접근 가능하게 함.
+      # 공식 이미지의 chown 로직(root일 때만 실행됨)을 우회하는 핵심 장치.
+      # runAsNonRoot: 실행 UID가 root(0)면 kubelet이 배포 자체를 막는 이중 안전장치
+      securityContext:
+        fsGroup: 999
+        runAsNonRoot: true
       containers:
         - name: mysql
           image: mysql:8.0
+          # Container Level Security Contex
+          # runAsUser/runAsGroup: mysql:8.0 이미지 내 mysql 시스템 유저(999) 로 강제 실행
+          # allowPrivilegeEscalation: setuid를 통한 권한 상승 차단
+          # readOnlyRootFilesystem: 컨테이너 root(/) 잠금 -> mysqld가 쓰는 /tmp, /var/run/mysqld는 emptyDir로 별도 마운트해서 뚫어줌 (아래 volumeMounts/volumes 참고)
+          # capabilities.drop: mysqld는 필요한 Capability 없음 → 전부 제거
+          securityContext:
+            runAsUser: 999
+            runAsGroup: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 3306
               name: mysql
@@ -64,6 +85,11 @@ spec:
           volumeMounts:
             - name: mysql-data
               mountPath: /var/lib/mysql
+            # [Security Contex]readOnlyRootFilesystem 대응 쓰기 경로
+            - name: mysql-run
+              mountPath: /var/run/mysqld # unix socket 파일 생성 경로
+            - name: mysql-tmp
+              mountPath: /tmp # 임시 정렬/조인 테이블 경로
           # TCP Socket Probe : MySQL 포트 열림 여부로 Health 판단
           livenessProbe:
             tcpSocket:
@@ -74,6 +100,13 @@ spec:
             tcpSocket:
               port: 3306
             periodSeconds: 10
+      # [Security Contex] readOnlyRootFilesystem 대응 emptyDir 볼륨
+      # Pod 생명주기와 함께하는 임시 저장 공간. 소켓/temp 파일은 영속 데이터가 아니므로 PVC가 아닌 emptyDir로 충분.
+      volumes:
+        - name: mysql-run
+          emptyDir: {}
+        - name: mysql-tmp
+          emptyDir: {}
   # VolumeClaimTemplate : StatefulSet Pod마다 고유 PVC 자동 생성
   # mysql-data-mysql-0 PVC → fast-ebs-gp3 StorageClass → EBS 자동 프로비저닝
   volumeClaimTemplates:

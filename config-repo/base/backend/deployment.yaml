@@ -19,6 +19,21 @@ spec:
       containers:
         - name: backend
           image: 159607424416.dkr.ecr.ap-northeast-2.amazonaws.com/backend:latest
+          # Container Level Security Context
+          # runAsUser/runAsGroup: 이미지 Dockerfile에서 이미 사용 중이던 appuser(999)를 명시적으로 강제 (기존엔 이미지 기본값에 암묵적으로 의존하고 있었음 -> 명시 선언으로 전환)
+          # runAsNonRoot: 실행 UID가 0이 되면 배포 자체를 막는 검증 게이트
+          # allowPrivilegeEscalation: 권한 상승 차단
+          # readOnlyRootFilesystem: 컨테이너 root(/) 잠금 -> JVM/Tomcat이 쓰는 /tmp는 emptyDir로 별도 마운트 (아래 volumeMounts/volumes 참고)
+          # capabilities.drop: JVM 프로세스는 필요한 Capability 없음 -> 전부 제거
+          securityContext:
+            runAsUser: 999
+            runAsGroup: 999
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 8080
           env:
@@ -81,6 +96,10 @@ spec:
             limits:
               cpu: 500m
               memory: 1Gi
+          volumeMounts:
+            # [Security Context] readOnlyRootFilesystem 대응 쓰기 경로
+            - name: tmp-volume
+              mountPath: /tmp
           # Startup : Spring Boot JVM 기동 시간 확보
           # 10s * 12 = 최대 120초 대기 → 이후 Liveness 시작
           startupProbe:
@@ -102,6 +121,10 @@ spec:
               path: /readyz
               port: 8080
             periodSeconds: 5
+      # [Security Context] readOnlyRootFilesystem 대응 emptyDir 볼륨
+      volumes:
+        - name: tmp-volume
+          emptyDir: {}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
