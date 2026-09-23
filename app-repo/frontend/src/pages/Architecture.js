@@ -1,4 +1,54 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { getNodes } from '../api';
+
+/* ─── 실시간 Node 정보 ─────────────────────────────────────
+   설계값(CIDR · Instance Type · AZ)은 아래 DETAILS에 Static으로 두고,
+   재구축할 때마다 바뀌는 값(노드명 · Private IP · 상태)만 K8s API에서 채운다.
+   하드코딩하면 클러스터를 새로 올릴 때마다 화면이 실제와 어긋나기 때문.
+------------------------------------------------------------ */
+
+// 노드명 ip-10-0-101-167 → Private IP 10.0.101.167
+function nodeIp(name) {
+  const m = /^ip-(\d+)-(\d+)-(\d+)-(\d+)$/.exec(name || '');
+  return m ? `${m[1]}.${m[2]}.${m[3]}.${m[4]}` : null;
+}
+
+// 세 번째 옥텟으로 Private Subnet(=AZ) 판별 : 101=AZ-a, 102=AZ-c, 103=AZ-d
+function nodeOctet(name) {
+  const ip = nodeIp(name);
+  return ip ? Number(ip.split('.')[2]) : null;
+}
+
+const findWorker = (nodes, octet) =>
+  nodes.find(n => n.role === 'Worker' && nodeOctet(n.name) === octet);
+
+// DETAILS 키 → 대응하는 실제 노드를 고르는 규칙
+const NODE_MATCH = {
+  master:  ns => ns.find(n => n.role === 'Control Plane'),
+  worker1: ns => findWorker(ns, 101),
+  worker2: ns => findWorker(ns, 102),
+  worker3: ns => findWorker(ns, 103),
+  jenkins: ns => ns.find(n => n.role === 'Management'),
+};
+
+// Static 스펙 뒤에 실시간 노드 정보를 덧붙인다
+function withLiveNode(detail, key, nodes) {
+  const pick = NODE_MATCH[key];
+  if (!detail || !pick || !nodes.length) return detail;
+  const node = pick(nodes);
+  if (!node) return detail;
+  return {
+    ...detail,
+    specs: [
+      ...detail.specs,
+      ['— LIVE —', 'K8s API 실시간 조회'],
+      ['Node 명', node.name],
+      ['Private IP', nodeIp(node.name) || '—'],
+      ['상태', node.status],
+      ['kubelet', node.kubeletVersion],
+    ],
+  };
+}
 
 /* ─── Spec Data ──────────────────────────────────────────── */
 const DETAILS = {
@@ -20,7 +70,7 @@ const DETAILS = {
     desc: '단일 ALB에서 Path 기반 라우팅으로 Frontend + Backend를 분기 처리. HTTP → HTTPS 강제 리다이렉트.',
     specs: [
       ['Scheme', 'internet-facing'],
-      ['AZs', 'ap-northeast-2a / 2b / 2c'],
+      ['AZs', 'ap-northeast-2a / 2c / 2d'],
       ['Listener :80', 'HTTP → HTTPS :443 (301 Redirect)'],
       ['Listener :443', 'ACM TLS 인증서 적용'],
       ['Rule 1', '/api/** → backend (NodePort 30081)'],
@@ -35,9 +85,8 @@ const DETAILS = {
     tags: [{ l: 'Kubernetes', c: 'badge-purple' }, { l: 'Control Plane', c: 'badge-info' }],
     desc: 'kubeadm으로 구성된 단일 Control Plane. etcd는 Master 로컬에 단일 인스턴스로 운영.',
     specs: [
-      ['Instance', 't3.medium — 2 vCPU / 4 GB RAM'],
-      ['Private IP', '10.0.1.10'],
-      ['Subnet', '10.0.1.0/24 — ap-northeast-2a'],
+      ['Instance', 't3.large — 2 vCPU / 8 GB RAM'],
+      ['Subnet', '10.0.101.0/24 — ap-northeast-2a'],
       ['kube-apiserver', ':6443 (TLS) — REST API'],
       ['etcd', ':2379/:2380 — 클러스터 상태 저장소'],
       ['Scheduler', 'Pod 배치 노드 결정'],
@@ -51,10 +100,9 @@ const DETAILS = {
     tags: [{ l: 'Worker', c: 'badge-info' }, { l: 'AZ-a', c: 'badge-purple' }],
     desc: 'TopologySpreadConstraints 설정으로 Frontend Pod가 이 노드에 분산 배치.',
     specs: [
-      ['Instance', 't3.medium — 2 vCPU / 4 GB RAM'],
-      ['Private IP', '10.0.10.11'],
+      ['Instance', 't3.large — 2 vCPU / 8 GB RAM'],
       ['AZ', 'ap-northeast-2a'],
-      ['Subnet', '10.0.10.0/24'],
+      ['Subnet', '10.0.101.0/24'],
       ['NodePort', ':30080 (frontend), :30081 (backend)'],
       ['Running Pods', 'frontend-deployment-*, backend-deployment-*'],
       ['CRI', 'containerd 1.6'],
@@ -62,14 +110,13 @@ const DETAILS = {
     ],
   },
   worker2: {
-    title: 'Worker Node 2 — ap-northeast-2b', icon: '▣',
-    tags: [{ l: 'Worker', c: 'badge-info' }, { l: 'AZ-b', c: 'badge-purple' }],
+    title: 'Worker Node 2 — ap-northeast-2c', icon: '▣',
+    tags: [{ l: 'Worker', c: 'badge-info' }, { l: 'AZ-c', c: 'badge-purple' }],
     desc: 'Backend HPA Scale-Out 발생 시 가용 노드. PodAntiAffinity로 분산 배치 보장.',
     specs: [
-      ['Instance', 't3.medium — 2 vCPU / 4 GB RAM'],
-      ['Private IP', '10.0.20.11'],
-      ['AZ', 'ap-northeast-2b'],
-      ['Subnet', '10.0.20.0/24'],
+      ['Instance', 't3.large — 2 vCPU / 8 GB RAM'],
+      ['AZ', 'ap-northeast-2c'],
+      ['Subnet', '10.0.102.0/24'],
       ['NodePort', ':30080 (frontend), :30081 (backend)'],
       ['Running Pods', 'frontend-deployment-*, backend-deployment-*'],
       ['CRI', 'containerd 1.6'],
@@ -77,15 +124,14 @@ const DETAILS = {
     ],
   },
   worker3: {
-    title: 'Worker Node 3 — ap-northeast-2c', icon: '▣',
-    tags: [{ l: 'Worker', c: 'badge-info' }, { l: 'AZ-c', c: 'badge-purple' }],
+    title: 'Worker Node 3 — ap-northeast-2d', icon: '▣',
+    tags: [{ l: 'Worker', c: 'badge-info' }, { l: 'AZ-d', c: 'badge-purple' }],
     desc: 'Backend 전용 노드. HPA 최대 10 replicas 시 이 노드까지 확장.',
     specs: [
-      ['Instance', 't3.medium — 2 vCPU / 4 GB RAM'],
-      ['Private IP', '10.0.30.11'],
-      ['AZ', 'ap-northeast-2c'],
-      ['Subnet', '10.0.30.0/24'],
-      ['NodePort', ':30081 (backend only)'],
+      ['Instance', 't3.large — 2 vCPU / 8 GB RAM'],
+      ['AZ', 'ap-northeast-2d'],
+      ['Subnet', '10.0.103.0/24'],
+      ['NodePort', ':30080 (frontend), :30081 (backend)'],
       ['Running Pods', 'backend-deployment-* (HPA 확장 시)'],
       ['CRI', 'containerd 1.6'],
       ['kubelet', ':10250'],
@@ -100,11 +146,12 @@ const DETAILS = {
       ['Replicas', '2 (고정) — TopologySpreadConstraints'],
       ['Port', 'containerPort :80 → Service NodePort :30080'],
       ['Service', 'NodePort (ClusterIP + 외부 노출)'],
-      ['CPU Req / Limit', '100m / 200m'],
+      ['CPU Req / Limit', '100m / 300m'],
       ['Mem Req / Limit', '128Mi / 256Mi'],
-      ['Liveness', '/healthz · period 10s · failThreshold 3'],
-      ['Readiness', '/readyz · period 5s · failThreshold 2'],
-      ['Nginx Proxy', '/api/** → proxy_pass http://backend-svc:8080'],
+      ['Liveness', '/healthz · initialDelay 10s · period 10s'],
+      ['Readiness', '/healthz · period 5s'],
+      ['Nginx Proxy', '/api/** → proxy_pass http://backend:8080'],
+      ['SecurityContext', 'runAsUser 101 · readOnlyRootFilesystem'],
     ],
   },
   backend: {
@@ -117,10 +164,13 @@ const DETAILS = {
       ['HPA Metric', 'CPU utilization target 60%'],
       ['Port', 'containerPort :8080 → Service NodePort :30081'],
       ['Service', 'NodePort (ClusterIP + 외부 노출)'],
-      ['CPU Req / Limit', '200m / 500m'],
-      ['Mem Req / Limit', '256Mi / 512Mi'],
-      ['Liveness', '/actuator/health · period 15s'],
+      ['CPU Req / Limit', '250m / 500m'],
+      ['Mem Req / Limit', '512Mi / 1Gi'],
+      ['Startup', '/healthz · period 10s · failThreshold 12 (최대 120s)'],
+      ['Liveness', '/healthz · initialDelay 0s · period 10s'],
+      ['Readiness', '/readyz · period 5s'],
       ['Topology', 'TopologySpreadConstraints maxSkew:1'],
+      ['SecurityContext', 'runAsUser 999 · readOnlyRootFilesystem'],
     ],
   },
   mysql: {
@@ -129,47 +179,47 @@ const DETAILS = {
     desc: 'Headless Service로 Pod 직접 DNS 접근. 영구 데이터는 EBS gp3에 PVC로 마운트.',
     specs: [
       ['Service Type', 'Headless (ClusterIP: None)'],
-      ['DNS', 'mysql-0.mysql.app.svc.cluster.local'],
+      ['DNS', 'mysql-0.mysql-headless.app.svc.cluster.local'],
       ['Port', ':3306'],
       ['Storage', 'EBS gp3 20Gi — EBS CSI Driver'],
       ['PVC', 'mysql-data-mysql-0'],
-      ['Database', 'infra_demo (visitors, orders 테이블)'],
-      ['CPU Req / Limit', '200m / 500m'],
-      ['Mem Req / Limit', '256Mi / 512Mi'],
-      ['Init SQL', 'ConfigMap mount → initdb.sql'],
+      ['Database', 'demodb (visitors, orders, products)'],
+      ['CPU Req / Limit', '250m / 500m'],
+      ['Mem Req / Limit', '512Mi / 1Gi'],
+      ['스키마 생성', 'JPA ddl-auto: update + DataInitConfig 시드'],
+      ['SecurityContext', 'runAsUser 999 · fsGroup 999 · readOnlyRootFS'],
     ],
   },
   redis: {
     title: 'Redis 7 — StatefulSet', icon: '⚡',
     tags: [{ l: 'StatefulSet', c: 'badge-warning' }, { l: 'Cache', c: 'badge-success' }, { l: 'EBS gp3 5Gi', c: 'badge-info' }],
-    desc: '캐시 HIT 시 MySQL 조회 없이 메모리 응답. MISS 시 DB 조회 후 캐시 저장 (TTL 60s).',
+    desc: '캐시 HIT 시 MySQL 조회 없이 메모리 응답. MISS 시 DB 조회 후 캐시 저장 (TTL 10분).',
     specs: [
       ['Service Type', 'Headless (ClusterIP: None)'],
-      ['DNS', 'redis-0.redis.app.svc.cluster.local'],
+      ['DNS', 'redis-0.redis-headless.app.svc.cluster.local'],
       ['Port', ':6379'],
       ['Storage', 'EBS gp3 5Gi'],
       ['PVC', 'redis-data-redis-0'],
-      ['Cache TTL', '60초 (visitors, orders)'],
+      ['Cache TTL', '10분 (products::all)'],
       ['Mode', 'Standalone'],
-      ['Eviction', 'allkeys-lru'],
-      ['Max Memory', '256mb'],
+      ['인증', '--requirepass (redis-secret/password)'],
+      ['CPU Req / Limit', '100m / 300m'],
+      ['Mem Req / Limit', '256Mi / 512Mi'],
+      ['SecurityContext', 'runAsUser 999 · fsGroup 999 · readOnlyRootFS'],
     ],
   },
   jenkins: {
     title: 'Jenkins CI', icon: '⚙',
-    tags: [{ l: 'CI', c: 'badge-warning' }, { l: 'EC2 t3.medium', c: 'badge-info' }],
+    tags: [{ l: 'CI', c: 'badge-warning' }, { l: 'K8s Pod', c: 'badge-info' }],
     desc: 'GitHub Webhook으로 자동 트리거. 빌드 → 테스트 → ECR 푸시 → Config Repo 태그 업데이트.',
     specs: [
       ['URL', 'jenkins.hyuk-1610.com'],
-      ['Host', 'EC2 t3.medium — 관리 노드 (별도 인스턴스)'],
-      ['Private IP', '10.0.1.20'],
+      ['Host', 'K8s Pod — jenkins namespace / mgmt-node(t3.xlarge)'],
       ['Trigger', 'GitHub Webhook — push to main'],
-      ['Stage 1', 'Checkout — git clone App Repo'],
-      ['Stage 2', 'Build — mvn clean package'],
-      ['Stage 3', 'Test — mvn test'],
-      ['Stage 4', 'Docker Build — multi-stage Dockerfile'],
-      ['Stage 5', 'ECR Push — tag: {GIT_SHA} + latest'],
-      ['Stage 6', 'kustomize edit set image → git push Config Repo'],
+      ['Stage 1', 'Checkout — checkout scm + IMAGE_TAG 산출'],
+      ['Stage 2', 'Build & Push Frontend — Kaniko → ECR'],
+      ['Stage 3', 'Build & Push Backend — Kaniko → ECR'],
+      ['Stage 4', 'Update Config Repo — patch yaml 태그 치환 → git push'],
     ],
   },
   ecr: {
@@ -179,10 +229,10 @@ const DETAILS = {
     specs: [
       ['Region', 'ap-northeast-2'],
       ['Registry URL', '{ACCOUNT_ID}.dkr.ecr.ap-northeast-2.amazonaws.com'],
-      ['Repos', 'infra-demo/backend, infra-demo/frontend'],
-      ['Image Tag', '{GIT_COMMIT_SHA_8} + latest'],
+      ['Repos', 'backend, frontend'],
+      ['Image Tag', '{GIT_COMMIT_SHA_8} — latest 미사용 (Immutable)'],
       ['Auth (Push)', 'IAM Role — EC2 Instance Profile (Jenkins)'],
-      ['Auth (Pull)', 'K8s imagePullSecret (aws-ecr-cred)'],
+      ['Auth (Pull)', 'IAM Instance Profile + ecr-credential-provider'],
       ['Lifecycle', '최근 10개 이미지 유지'],
       ['Scan', 'ECR Basic Scan on push'],
     ],
@@ -194,8 +244,8 @@ const DETAILS = {
     specs: [
       ['Purpose', 'K8s manifest 전용 — App Repo와 완전 분리'],
       ['Tool', 'Kustomize — base + overlays/prod'],
-      ['Auto Update', 'Jenkins: kustomize edit set image → git push'],
-      ['Tracked Files', 'kustomization.yaml (image tag 버전 관리)'],
+      ['Auto Update', 'Jenkins: sed 로 patch yaml 태그 치환 → git push'],
+      ['Tracked Files', 'overlays/prod/{frontend,backend}-patch.yaml'],
       ['ArgoCD Watch', '3분 polling + GitHub Webhook'],
       ['Branch', 'main'],
     ],
@@ -412,7 +462,7 @@ function OverviewContent({ selected, onSelect }) {
         {/* K8s */}
         <Sect title="Kubernetes Cluster" subtitle="kubeadm v1.30 · Calico · Pod CIDR 192.168.0.0/16" icon="☸" headerColor={bl} contentBg="#eff6ff" borderColor={bl} compact>
           <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'0.4rem', marginBottom:'0.5rem' }}>
-            <CNode id="master" icon="◈" label="Control Plane" sub="10.0.1.10 · AZ-a" selected={selected} onSelect={onSelect} accentColor='#1e40af' />
+            <CNode id="master" icon="◈" label="Control Plane" sub="10.0.101.0/24 · AZ-a" selected={selected} onSelect={onSelect} accentColor='#1e40af' />
             <CNode id="frontend" icon="◻" label="Frontend × 2" sub="NodePort :30080" selected={selected} onSelect={onSelect} accentColor={bl} />
             <CNode id="backend" icon="◼" label="Backend HPA" sub="2~10 pods · :30081" selected={selected} onSelect={onSelect} accentColor={bl} />
           </div>
@@ -458,7 +508,14 @@ function OverviewContent({ selected, onSelect }) {
 /* ═══════════════════════════════════════════════════════════
    TAB 2 — 인프라 아키텍처 (상세)
 ═══════════════════════════════════════════════════════════ */
-function InfraContent({ selected, onSelect }) {
+function InfraContent({ selected, onSelect, nodes }) {
+  // 실시간 IP (조회 전/실패 시에는 서브넷 대역으로 대체 표기)
+  const ipOrSubnet = (octet, fallback) => {
+    const n = findWorker(nodes, octet);
+    return n ? nodeIp(n.name) : fallback;
+  };
+  const masterNode = nodes.find(n => n.role === 'Control Plane');
+  const masterIp   = masterNode ? nodeIp(masterNode.name) : '—';
   const org='#ea580c', bl='#1d4ed8', gr='#15803d';
 
   return (
@@ -479,10 +536,10 @@ function InfraContent({ selected, onSelect }) {
           <div style={{ display:'grid', gridTemplateColumns:'1fr 1.7fr', gap:'0.75rem', marginBottom:'0.75rem' }}>
 
             {/* Control Plane */}
-            <Sect title="Control Plane" subtitle="t3.medium · 10.0.1.10" icon="◈" headerColor='#1e40af' contentBg='#dbeafe' borderColor='#1e40af'>
+            <Sect title="Control Plane" subtitle={`t3.large · ${masterIp}`} icon="◈" headerColor='#1e40af' contentBg='#dbeafe' borderColor='#1e40af'>
               <div onClick={() => onSelect(selected==='master'?null:'master')} style={{ background:selected==='master'?'#e0f0ff':'#fff', border:`2px solid ${selected==='master'?'#2563eb':'#93c5fd'}`, borderLeft:`4px solid #1d4ed8`, borderRadius:'8px', padding:'12px', cursor:'pointer', transition:'all .15s' }}>
                 <div style={{ fontSize:'0.78rem', fontWeight:800, color:'#0f172a', marginBottom:'8px' }}>◈ Master Node</div>
-                <div style={{ fontFamily:'var(--mono)', fontSize:'0.62rem', color:'#1e40af', marginBottom:'8px' }}>10.0.1.10 · 10.0.1.0/24</div>
+                <div style={{ fontFamily:'var(--mono)', fontSize:'0.62rem', color:'#1e40af', marginBottom:'8px' }}>{masterIp} · 10.0.101.0/24</div>
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'3px' }}>
                   {[['etcd',':2379'],['API Server',':6443'],['Scheduler','—'],['Ctrl Mgr','—']].map(([c,p]) => (
                     <div key={c} style={{ fontSize:'0.62rem', background:'#dbeafe', borderRadius:'4px', padding:'4px 6px', color:'#1d4ed8', fontWeight:600 }}>
@@ -494,11 +551,11 @@ function InfraContent({ selected, onSelect }) {
             </Sect>
 
             {/* Worker Nodes */}
-            <Sect title="Worker Nodes" subtitle="t3.medium × 3 · Private Subnets" icon="▣" headerColor='#0369a1' contentBg='#e0f2fe' borderColor='#0369a1'>
+            <Sect title="Worker Nodes" subtitle="t3.large × 3 · Private Subnets" icon="▣" headerColor='#0369a1' contentBg='#e0f2fe' borderColor='#0369a1'>
               <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:'0.4rem' }}>
-                <WorkerNode id="worker1" zone="AZ-a" ip="10.0.10.11" subnet="10.0.10.0/24" pods={['frontend','backend']} selected={selected} onSelect={onSelect} />
-                <WorkerNode id="worker2" zone="AZ-b" ip="10.0.20.11" subnet="10.0.20.0/24" pods={['frontend','backend']} selected={selected} onSelect={onSelect} />
-                <WorkerNode id="worker3" zone="AZ-c" ip="10.0.30.11" subnet="10.0.30.0/24" pods={['backend']} selected={selected} onSelect={onSelect} />
+                <WorkerNode id="worker1" zone="AZ-a" ip={ipOrSubnet(101, '—')} subnet="10.0.101.0/24" pods={['frontend','backend']} selected={selected} onSelect={onSelect} />
+                <WorkerNode id="worker2" zone="AZ-c" ip={ipOrSubnet(102, '—')} subnet="10.0.102.0/24" pods={['frontend','backend']} selected={selected} onSelect={onSelect} />
+                <WorkerNode id="worker3" zone="AZ-d" ip={ipOrSubnet(103, '—')} subnet="10.0.103.0/24" pods={['frontend','backend']} selected={selected} onSelect={onSelect} />
               </div>
             </Sect>
           </div>
@@ -576,7 +633,7 @@ function CiCdContent({ selected, onSelect }) {
       <div style={{ display:'flex', justifyContent:'center' }}><VArrow num={2} /></div>
 
       {/* Jenkins CI */}
-      <Sect title="Jenkins CI" subtitle="Kubernetes Pod · jenkins namespace · mgmt-node(t3.large) · jenkins.hyuk-1610.com" icon="⚙" headerColor={am} contentBg='#fffbeb' borderColor={am}>
+      <Sect title="Jenkins CI" subtitle="Kubernetes Pod · jenkins namespace · mgmt-node(t3.xlarge) · jenkins.hyuk-1610.com" icon="⚙" headerColor={am} contentBg='#fffbeb' borderColor={am}>
         <HNode id="jenkins" icon="⚙" label="Jenkins CI" sub="GitHub Webhook 트리거 · Jenkinsfile 파이프라인 실행 · Kaniko Agent Pod 동적 생성 · IAM Role로 ECR 인증" selected={selected} onSelect={onSelect} iconBg="#fed7aa" accentColor={am} />
         <div style={{ marginTop:'0.75rem', display:'flex', flexWrap:'wrap', gap:'0.35rem' }}>
           {STAGES.map((s, i) => (
@@ -631,8 +688,12 @@ const TABS = [
 export default function Architecture() {
   const [tab, setTab]           = useState('infra');
   const [selected, setSelected] = useState(null);
+  const [nodes, setNodes]       = useState([]);
 
-  const detail    = selected ? DETAILS[selected] : null;
+  // 노드 실물 정보는 K8s API에서 (실패해도 Static 스펙은 그대로 표시)
+  useEffect(() => { getNodes().then(r => setNodes(r.data || [])).catch(() => {}); }, []);
+
+  const detail    = selected ? withLiveNode(DETAILS[selected], selected, nodes) : null;
   const changeTab = id => { setTab(id); setSelected(null); };
 
   return (
@@ -660,7 +721,7 @@ export default function Architecture() {
       <div style={{ display:'flex', gap:'1.4rem', alignItems:'flex-start' }}>
         <div style={{ flex:1, minWidth:0 }}>
           {tab==='overview' && <OverviewContent selected={selected} onSelect={setSelected} />}
-          {tab==='infra'    && <InfraContent selected={selected} onSelect={setSelected} />}
+          {tab==='infra'    && <InfraContent selected={selected} onSelect={setSelected} nodes={nodes} />}
           {tab==='cicd'     && <CiCdContent selected={selected} onSelect={setSelected} />}
         </div>
         <div style={{ width:'360px', flexShrink:0 }}>
