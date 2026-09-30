@@ -106,6 +106,14 @@ spec:
             # [Security Context] readOnlyRootFilesystem 대응 쓰기 경로
             - name: tmp-volume
               mountPath: /tmp
+          # Pod 종료 시 502 방지
+          # SIGTERM 전송과 Endpoint(iptables) 제거는 병렬로 일어난다.
+          # 컨테이너가 먼저 죽으면 아직 남아있는 iptables 규칙이 죽은 Pod로 트래픽을 보내 502가 발생한다.
+          # preStop으로 종료를 5초 늦춰 Endpoint 제거가 먼저 끝나게 한다. (이 5초 동안 Pod는 정상 응답)
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
           # Startup : Spring Boot JVM 기동 시간 확보
           # 10s * 12 = 최대 120초 대기 → 이후 Liveness 시작
           startupProbe:
@@ -127,6 +135,8 @@ spec:
               path: /readyz
               port: 8080
             periodSeconds: 5
+      # preStop(5s) + JVM 종료에 충분한 유예. 초과 시 SIGKILL.
+      terminationGracePeriodSeconds: 30
       # [Security Context] readOnlyRootFilesystem 대응 emptyDir 볼륨
       volumes:
         - name: tmp-volume
