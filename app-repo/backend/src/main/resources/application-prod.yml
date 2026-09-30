@@ -36,7 +36,7 @@ app:
     url: ${JENKINS_URL:http://jenkins.jenkins.svc.cluster.local:8080}
     user: ${JENKINS_USER:admin}
     token: ${JENKINS_TOKEN}
-    job: ${JENKINS_JOB:demo-app}
+    job: ${JENKINS_JOB:sanghyuk-app}
   argocd:
     url: ${ARGOCD_URL:http://argocd-server.argocd.svc.cluster.local}
     token: ${ARGOCD_TOKEN}

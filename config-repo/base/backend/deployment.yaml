@@ -79,7 +79,7 @@ spec:
                   name: jenkins-secret
                   key: token
             - name: JENKINS_JOB
-              value: "demo-app"
+              value: "sanghyuk-app"
             - name: ARGOCD_URL
               value: "http://argocd-server.argocd.svc.cluster.local"
             - name: ARGOCD_TOKEN

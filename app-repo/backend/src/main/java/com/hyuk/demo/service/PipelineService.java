@@ -28,7 +28,7 @@ public class PipelineService {
     private String jenkinsToken;
 
     // Jenkins Job 이름 — 실제 Job 명이 바뀌면 환경변수로 교체 (재빌드 불필요)
-    @Value("${app.jenkins.job:demo-app}")
+    @Value("${app.jenkins.job:sanghyuk-app}")
     private String jenkinsJob;
 
     @Value("${app.argocd.url:}")
