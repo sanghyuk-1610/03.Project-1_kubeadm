@@ -1,0 +1,14 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: jenkins
+  name: jenkins-pod-manager-binding
+subjects:
+- kind: ServiceAccount
+# Jenkins Helm 차트가 자동 생성한 SA (jenkins-values.yaml의 serviceAccount.name: jenkins)
+  name: jenkins
+  namespace: jenkins
+roleRef:
+  kind: Role
+  name: jenkins-pod-manager
+  apiGroup: rbac.authorization.k8s.io

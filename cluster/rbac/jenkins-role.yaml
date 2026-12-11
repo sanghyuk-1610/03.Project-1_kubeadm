@@ -1,0 +1,21 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+# jenkins 네임스페이스 내부로 한정
+  namespace: jenkins
+  name: jenkins-pod-manager
+rules:
+# Kaniko Agent Pod 생성/조회/삭제
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["create", "get", "list", "watch", "delete"]
+
+# Pod 로그 스트리밍 (Kaniko 빌드 로그를 Jenkins 콘솔에 실시간 출력)
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get", "list", "watch"]
+
+# Pod 내부 명령 실행 (container('kaniko') 블록에서 컨테이너 전환 시 필요)
+- apiGroups: [""]
+  resources: ["pods/exec"]
+  verbs: ["create", "get"]

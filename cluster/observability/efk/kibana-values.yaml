@@ -1,0 +1,21 @@
+resources:
+  requests:
+    cpu: "200m"
+    memory: "512Mi"
+  limits:
+    cpu: "500m"
+    memory: "1Gi"
+
+# NodePort로 노출 (ALB 라우팅용)
+service:
+  type: NodePort
+  nodePort: 30561
+
+# Mgmt Node 배치
+nodeSelector:
+  role: mgmt
+tolerations:
+  - key: "role"
+    operator: "Equal"
+    value: "mgmt"
+    effect: "NoSchedule"

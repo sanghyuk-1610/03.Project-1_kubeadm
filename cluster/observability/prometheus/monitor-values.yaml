@@ -1,0 +1,61 @@
+# Mgmt Node 배치를 위한 공통 설정
+grafana:
+  adminPassword: "<CHANGE_ME>"  # 실제 값은 Secret 또는 --set으로 주입  
+
+  service:
+    type: NodePort
+    nodePort: 30300
+
+  nodeSelector:
+    role: mgmt
+  tolerations:
+    - key: "role"
+      operator: "Equal"
+      value: "mgmt"
+      effect: "NoSchedule"
+
+prometheus:
+  prometheusSpec:
+    retention: 7d
+
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: "fast-ebs-gp3"
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 10Gi
+
+    # 기본값(true)이면 Helm 릴리즈 자기 자신만 모니터링
+    # false로 해야 나중에 backend/frontend 등을 위한 ServiceMonitor를 인식함
+    serviceMonitorSelectorNilUsesHelmValues: false
+
+    nodeSelector:
+      role: mgmt
+    tolerations:
+      - key: "role"
+        operator: "Equal"
+        value: "mgmt"
+        effect: "NoSchedule"
+
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    nodeSelector:
+      role: mgmt
+    tolerations:
+      - key: "role"
+        operator: "Equal"
+        value: "mgmt"
+        effect: "NoSchedule"
+
+# Prometheus Operator 자체도 Mgmt Node에 배치
+prometheusOperator:
+  nodeSelector:
+    role: mgmt
+  tolerations:
+    - key: "role"
+      operator: "Equal"
+      value: "mgmt"
+      effect: "NoSchedule"

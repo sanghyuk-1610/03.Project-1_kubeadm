@@ -1,0 +1,36 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+# ClusterRole은 네임스페이스가 없는 오브젝트이므로 metadata에 namespace 필드 자체가 없음
+  name: backend-infra-reader
+rules:
+# Core Group 리소스 (pods, nodes, events) 조회
+# ""는 Core API Group을 의미 (Pod, Node, Event, Service 등이 여기 속함) 
+- apiGroups: [""]              
+  resources: ["pods", "nodes", "events"]
+# get: 단건 조회, list: 목록 조회, watch: 변경사항 실시간 감시  
+  verbs: ["get", "list", "watch"]   
+# pods 삭제 권한 (별도 rule로 분리)
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["delete"]
+
+# Apps Group 리소스 (deployments)
+# Deployment, StatefulSet, ReplicaSet 등은 apps 그룹 소속
+- apiGroups: ["apps"]           
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch"]
+
+# Autoscaling Group 리소스 (hpa)
+# HorizontalPodAutoscaler는 autoscaling API 그룹 소속
+- apiGroups: ["autoscaling"]    
+  resources: ["horizontalpodautoscalers"]
+  verbs: ["get", "list", "watch"]
+
+# Metrics API Group (PodMetrics)
+# Metrics Server가 Aggregation Layer를 통해 노출하는 별도 API 그룹
+- apiGroups: ["metrics.k8s.io"]
+# 여기서 "pods"는 core group의 Pod가 아니라 PodMetrics를 의미 (이름은 같지만 완전히 다른 리소스) 
+  resources: ["pods"]
+ # watch는 지원 안 됨 - Metrics Server는 폴링 기반이라 스트리밍(watch) 개념 자체가 없음  
+  verbs: ["get", "list"]

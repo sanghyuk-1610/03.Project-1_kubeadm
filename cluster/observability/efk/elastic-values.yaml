@@ -1,0 +1,35 @@
+# HA 불필요 - 리소스 절약 목적으로 1개로 확정
+replicas: 1
+# replica가 1개면 master 노드도 1개여야 함 (quorum 계산: (N/2)+1 = 1)
+minimumMasterNodes: 1
+
+# JVM Heap 고정 - 메모리 최적화 
+esJavaOpts: "-Xmx1g -Xms1g"
+
+resources:
+  requests:
+    cpu: "500m"
+    memory: "2Gi"
+  limits:
+    cpu: "1000m"
+    memory: "2Gi"
+
+# 영구 스토리지 설정
+volumeClaimTemplate:
+  accessModes: [ "ReadWriteOnce" ]
+  storageClassName: "fast-ebs-gp3"
+  resources:
+    requests:
+      storage: 10Gi
+
+# replica가 1개이므로 antiAffinity는 의미 없음(분산시킬 Pod가 하나뿐)
+antiAffinity: "soft"
+
+# Mgmt Node 배치
+nodeSelector:
+  role: mgmt
+tolerations:
+  - key: "role"
+    operator: "Equal"
+    value: "mgmt"
+    effect: "NoSchedule"

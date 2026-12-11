@@ -1,0 +1,23 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: backend-monitor
+# ServiceMonitor는 Prometheus가 설치된 네임스페이스에 생성  
+  namespace: monitoring
+  labels:
+# Prometheus Operator가 "자신을 위한 SM"으로 인식하도록 Helm 릴리즈 이름과 일치시킴  
+    release: my-prometheus
+spec:
+  selector:
+    matchLabels:
+# 위에서 backend Service에 넣은 라벨과 일치    
+      release: backend-monitor
+  namespaceSelector:
+    matchNames:
+# backend Service가 위치한 네임스페이스    
+      - app
+  endpoints:
+# backend Service의 ports.name과 일치  
+    - port: http-metrics
+      path: /actuator/prometheus
+      interval: 15s

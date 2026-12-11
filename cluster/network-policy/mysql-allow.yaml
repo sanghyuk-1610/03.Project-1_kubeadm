@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql-allow
+  namespace: app
+spec:
+  # 보호 대상(Destination) : role=db 라벨을 가진 Pod (mysql-0)
+  podSelector:
+    matchLabels:
+      role: db
+
+  # 2. 정책 방향 : 들어오는 트래픽(Ingress)만 통제
+  policyTypes:
+  - Ingress
+
+  # 3. 허용할 Source : app=backend 라벨을 가진 Pod에서 오는 트래픽만 허용
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: backend
+    ports:
+    - protocol: TCP
+# MySQL 기본 포트로 제한 (포트를 지정하지 않으면, backend에서 오는 모든 트래픽이 허용됨)    
+      port: 3306

@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis-allow
+  namespace: app
+spec:
+  # 보호 대상(Destination) : app=redis 라벨을 가진 Pod (redis-0)
+  podSelector:
+    matchLabels:
+      app: redis
+
+  # 정책 방향 : Ingress만 통제
+  policyTypes:
+  - Ingress
+
+  # 허용할 Source : app=backend에서 오는 트래픽만 허용
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: backend
+    ports:
+    - protocol: TCP
+# Redis 기본 포트    
+      port: 6379
