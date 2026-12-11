@@ -9,7 +9,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 기간 | 2026.07 ~ 2026.09 (개인 프로젝트) |
+| 기간 | 2026.01 ~ 2026.09 (개인 프로젝트, 재직 중 병행) |
 | 인프라 | Terraform (VPC 3 AZ, ALB, EC2, IAM, SG), Ansible |
 | 클러스터 | kubeadm v1.30, containerd, Calico CNI · master 1 / worker 3 / mgmt 1 |
 | CI/CD | GitHub Webhook → Jenkins (Kaniko) → Amazon ECR → ArgoCD (Kustomize) |
