@@ -62,7 +62,7 @@
 | 시연 | 확인 내용 | 영상 |
 |---|---|---|
 | CI/CD | push → Jenkins(Kaniko) 빌드 → ECR → ArgoCD 자동 sync → 롤링 배포 | [보기](https://youtu.be/Ht73IW8RzxM) |
-| HPA | 부하 발생 → Pod 자동 확장 (최대 10) → 부하 종료 후 축소 | [보기](https://youtu.be/Tl5i4eLm9TM) |
+| HPA | 부하 발생 → Pod 자동 확장 (2 → 4, 최대 10) → 부하 종료 후 축소 | [보기](https://youtu.be/Tl5i4eLm9TM) |
 | Liveness Probe | 응답 불가 컨테이너를 kubelet이 자동 재시작 | [보기](https://youtu.be/PE12B7Ce8U4) |
 | Readiness Probe | 준비되지 않은 Pod를 Service 엔드포인트에서 제외 | [보기](https://youtu.be/FvCVjGsvgWU) |
 | Pod 삭제 복구 | Pod 강제 삭제 → Deployment가 즉시 재생성, 서비스 유지 | [보기](https://youtu.be/kj4A9pf_lKA) |
