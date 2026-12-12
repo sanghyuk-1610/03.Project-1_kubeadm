@@ -45,7 +45,7 @@
 | 컨테이너 보안 | `runAsNonRoot`, `readOnlyRootFilesystem` (쓰기 경로는 emptyDir로 분리) |
 | 데이터 | MySQL, Redis StatefulSet, EBS gp3 StorageClass로 볼륨 유지 |
 | 이미지 인증 | kubelet `ecr-credential-provider` + EC2 Instance Profile (IAM) |
-| RBAC | backend `ClusterRole` (pods / nodes / deployments / HPA / PodMetrics 조회 + Pod 삭제만), Jenkins `Role` (jenkins 네임스페이스 Agent Pod 관리만) |
+| RBAC | backend `ClusterRole` (pods / nodes / events / deployments / HPA / PodMetrics 조회 + Pod 삭제만), Jenkins `Role` (jenkins 네임스페이스 Agent Pod 관리만) |
 | NetworkPolicy | MySQL `3306`, Redis `6379`는 `app: backend` Pod에서만 접근 허용. frontend → DB 직접 접근 차단 검증 |
 
 ## 관측 (Observability)
@@ -54,7 +54,7 @@
 |---|---|
 | 메트릭 | `kube-prometheus-stack` (Prometheus, Grafana, Alertmanager), backend `ServiceMonitor`, 보존 7일, EBS gp3 10Gi |
 | 로그 | Fluent Bit (DaemonSet) → Elasticsearch 7.17 → Kibana |
-| 배치 | 관측 컴포넌트는 전부 mgmt 노드에 `nodeSelector` + `toleration`으로 격리해 서비스 노드 자원과 분리 |
+| 배치 | Prometheus, Grafana, Alertmanager, Elasticsearch, Kibana는 mgmt 노드에 `nodeSelector` + `toleration`으로 격리해 서비스 노드 자원과 분리. Fluent Bit은 DaemonSet으로 worker, mgmt 노드 전체에서 수집 |
 | 접근 | ALB 호스트 기반 라우팅 (`grafana.` / `kibana.` 서브도메인) |
 
 ## 시연 영상
@@ -62,7 +62,7 @@
 | 시연 | 확인 내용 | 영상 |
 |---|---|---|
 | CI/CD | push → Jenkins(Kaniko) 빌드 → ECR → ArgoCD 자동 sync → 롤링 배포 | [보기](https://youtu.be/Ht73IW8RzxM) |
-| HPA | 부하 발생 → Pod 2 → 10 확장 → 부하 종료 후 축소 | [보기](https://youtu.be/Tl5i4eLm9TM) |
+| HPA | 부하 발생 → Pod 자동 확장 (최대 10) → 부하 종료 후 축소 | [보기](https://youtu.be/Tl5i4eLm9TM) |
 | Liveness Probe | 응답 불가 컨테이너를 kubelet이 자동 재시작 | [보기](https://youtu.be/PE12B7Ce8U4) |
 | Readiness Probe | 준비되지 않은 Pod를 Service 엔드포인트에서 제외 | [보기](https://youtu.be/FvCVjGsvgWU) |
 | Pod 삭제 복구 | Pod 강제 삭제 → Deployment가 즉시 재생성, 서비스 유지 | [보기](https://youtu.be/kj4A9pf_lKA) |

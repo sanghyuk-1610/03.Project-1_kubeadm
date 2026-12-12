@@ -2,7 +2,7 @@
 
 AWS 3-Tier 인프라 및 Kubernetes 클러스터를 시각화하고, 핵심 DevOps 기능을 직접 테스트, 시연할 수 있는 웹 애플리케이션.
 
-- **접속 도메인** : `hyuk-1610.com`
+- **접속 도메인** : `hyuk-1610.com` (현재 클러스터 운영 종료, 동작은 시연 영상 참고)
 - **Swagger UI** : `http://localhost:8080/swagger-ui.html` (로컬)
 
 ---
@@ -148,6 +148,7 @@ GET  /api/infra/metrics       Pod별 CPU/Memory 사용량 (metrics-server)
 POST /api/infra/pods/delete   Pod 강제 삭제 (Self-Healing 테스트)
 POST /api/infra/load/start    CPU 부하 발생 (HPA 트리거)
 POST /api/infra/load/stop     CPU 부하 중단
+GET  /api/infra/load/status   CPU 부하 상태 조회
 ```
 
 ### Probe 제어
@@ -231,7 +232,7 @@ app-repo/
 │       │   │   └── Controllers.java    # 전체 REST 컨트롤러
 │       │   ├── entity/                 # Visitor, Order, Product
 │       │   ├── repository/             # JPA Repository (3개)
-│       │   └── service/                # 비즈니스 로직 (5개)
+│       │   └── service/                # 비즈니스 로직 (서비스 6개 + 예외 클래스)
 │       └── resources/
 │           ├── application.yml
 │           ├── application-local.yml   # docker-compose 환경
