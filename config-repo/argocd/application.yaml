@@ -7,7 +7,7 @@ spec:
   project: project1-prod
 
   source:
-    repoURL: git@github.com:sanghyuk-1610/03.Project-1.git
+    repoURL: git@github.com:sanghyuk-1610/03.Project-1_kubeadm.git
     targetRevision: main
     path: config-repo/overlays/prod
 

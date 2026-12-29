@@ -8,7 +8,7 @@ spec:
 
   # SSH 형식 - argocd-repo-secret의 url과 정확히 일치해야 함
   sourceRepos:
-  - "git@github.com:sanghyuk-1610/03.Project-1.git"
+  - "git@github.com:sanghyuk-1610/03.Project-1_kubeadm.git"
 
   # K8s 명세 기준: app namespace에만 배포 허용
   destinations:

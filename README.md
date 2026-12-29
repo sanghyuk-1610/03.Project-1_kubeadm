@@ -1,7 +1,7 @@
 # kubeadm 기반 3-Tier 서비스와 GitOps 파이프라인
 
 > 관리형 서비스(EKS) 없이 **AWS 인프라 → Kubernetes 클러스터 → CI/CD → 관측**까지 직접 구성한 프로젝트입니다.
-> Kubernetes가 내부에서 어떻게 동작하는지 손으로 확인하는 것이 목표였고, 이후 [Project2](https://github.com/sanghyuk-1610/04.Project-2_EKS)에서 같은 서비스를 Amazon EKS로 이관하고 있습니다.
+> Kubernetes가 내부에서 어떻게 동작하는지 손으로 확인하는 것이 목표였고, 이후 [Project2](https://github.com/sanghyuk-1610/04.Project-2_EKS)에서 같은 서비스를 Amazon EKS로 이관했습니다.
 
 | 항목 | 내용 |
 |---|---|
@@ -13,6 +13,7 @@
 | 보안 | RBAC (최소 권한 ServiceAccount), NetworkPolicy (DB, Redis 접근 제한), Security Context |
 | 관측 | Prometheus, Grafana, Alertmanager, EFK (Elasticsearch, Fluent Bit, Kibana) |
 | 시연 영상 | [YouTube 재생목록 (7개)](https://www.youtube.com/playlist?list=PLQ8ljByYd_BI) |
+| 포트폴리오 | [노션 포트폴리오](https://subdued-seahorse-78c.notion.site/Infra-Engineer-Portfolio-432851afe7ad8129af41e30c477dbc60) |
 
 ---
 
@@ -63,7 +64,7 @@
 |---|---|---|
 | CI/CD | push → Jenkins(Kaniko) 빌드 → ECR → ArgoCD 자동 sync → 롤링 배포 | [보기](https://youtu.be/Ht73IW8RzxM) |
 | HPA | 부하 발생 → Pod 자동 확장 (2 → 4, 최대 10) → 부하 종료 후 축소 | [보기](https://youtu.be/Tl5i4eLm9TM) |
-| Liveness Probe | 응답 불가 컨테이너를 kubelet이 자동 재시작 | [보기](https://youtu.be/PE12B7Ce8U4) |
+| Liveness Probe | `/healthz`가 500을 반환하면 kubelet이 컨테이너를 자동 재시작 | [보기](https://youtu.be/PE12B7Ce8U4) |
 | Readiness Probe | 준비되지 않은 Pod를 Service 엔드포인트에서 제외 | [보기](https://youtu.be/FvCVjGsvgWU) |
 | Pod 삭제 복구 | Pod 강제 삭제 → Deployment가 즉시 재생성, 서비스 유지 | [보기](https://youtu.be/kj4A9pf_lKA) |
 | 로드밸런싱 | 요청이 여러 backend Pod로 분산 | [보기](https://youtu.be/ypfpz0MecL0) |

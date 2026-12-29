@@ -330,7 +330,7 @@ export default function CiCd() {
             <div style={{ fontSize: '.68rem', fontWeight: 700, color: 'var(--text2)', marginBottom: '.5rem', letterSpacing: '.06em' }}>ARGOCD APPLICATION</div>
             <div style={{ background: '#1e293b', border: '1px solid #334155', borderRadius: '8px', padding: '.85rem', fontFamily: 'var(--mono)', fontSize: '.65rem', color: '#e2e8f0', lineHeight: 1.8 }}>
               <div><span style={{ color: '#86efac' }}>source</span>:</div>
-              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>repoURL: github.com/sanghyuk-1610/03.Project-1</div>
+              <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>repoURL: github.com/sanghyuk-1610/03.Project-1_kubeadm</div>
               <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>targetRevision: main</div>
               <div style={{ paddingLeft: '1rem', color: '#94a3b8' }}>path: config-repo/overlays/prod</div>
               <div><span style={{ color: '#86efac' }}>syncPolicy</span>:</div>
